@@ -1,10 +1,12 @@
 #include "GameApplication.h"
 #include "DirectXResource.h"
+#include "TextureManager.h"
 
 #include <Windows.h>
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <utility>
 
 namespace
 {
@@ -76,6 +78,9 @@ void GameApplication::Initialize()
 	input_.Initialize(&winApp_);
 
 	dxCommon_.Initialize(winApp_.GetHwnd(), WinApp::kClientWidth, WinApp::kClientHeight, &logger_);
+	auto* textureManager = TextureManager::GetInstance();
+	textureManager->Initialize(&dxCommon_);
+	dxCommon_.BeginResourceUpload();
 	shaderCompiler_.Initialize(&logger_);
 	object3d_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "plane.obj", "Plane");
 	// ブロック
@@ -91,7 +96,21 @@ void GameApplication::Initialize()
 	multiMesh3d_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "multiMesh.obj", "Multi Mesh");
 	multiMaterial3d_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "multiMaterial.obj", "Multi Material");
 	spriteRenderer_.Initialize(&dxCommon_, &shaderCompiler_);
-	sprite_.Initialize(&spriteRenderer_);
+	// 描画ルールは共有し、行列・色・頂点バッファは各Spriteで独立して作成する。
+	constexpr std::size_t kSpriteCount = 5;
+	sprites_.reserve(kSpriteCount);
+	for (std::size_t i = 0; i < kSpriteCount; ++i)
+	{
+		// 5回要求しても実際の画像読み込み・SRV生成は初回だけ。
+		textureManager->LoadTexture("resources/uvChecker.png");
+		auto sprite = std::make_unique<Sprite>();
+		sprite->Initialize(&spriteRenderer_);
+		sprite->SetPosition({ 16.0f + 176.0f * static_cast<float>(i), 8.0f });
+		sprite->SetSize({ 96.0f, 64.0f });
+		sprites_.push_back(std::move(sprite));
+	}
+	selectedSpriteIndex_ = 0;
+	logger_.Log("Initialized sprites: " + std::to_string(sprites_.size()));
 	particle_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "boxEffectGrain.obj", "Box Shards", "resources/boxEffectGrain");
 	// 元の板モデルは厚みが約0.005なので、奥行きだけ拡大する。
 	boardParticles_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "squareBoardEffectGrain.obj", "Board Shards", "resources/squareBoardEffectGrain", { 1.0f, 1.0f, 40.0f });
@@ -133,6 +152,10 @@ void GameApplication::Initialize()
 	magnetShardParticles_.SetEffectSettings(&effectSettings_);
 	magnetCoreParticles_.SetEffectSettings(&effectSettings_);
 	weather_.Initialize(&dxCommon_, &shaderCompiler_);
+	// 資料のmain.cpp相当の処理。GPU完了前に中間リソースを解放しない。
+	dxCommon_.ExecuteResourceUpload();
+	textureManager->ReleaseIntermediateResources();
+	logger_.Log("TextureManager cached textures: " + std::to_string(textureManager->GetTextureCount()));
 	MaintainObstacles();
 	debugCamera_.Initialize();
 	InitializeImGui();
@@ -498,9 +521,14 @@ void GameApplication::Run()
 		fence3d_.Update();
 		multiMesh3d_.Update();
 		multiMaterial3d_.Update();
-		// ImGuiの入力を先に受け取り、変更した座標・角度を同じフレームへ反映する。
-		sprite_.DrawImGui();
-		sprite_.Update();
+		// 選択したSpriteだけをUIで編集し、全Spriteの行列へ同じフレームで反映する。
+#ifdef USE_IMGUI
+		DrawSpriteControls();
+#endif
+		for (const auto& sprite : sprites_)
+		{
+			sprite->Update();
+		}
 		particle_.Update(deltaTime);
 		boardParticles_.Update(deltaTime);
 		confettiParticles_.Update(deltaTime, weatherConditions);
@@ -604,7 +632,10 @@ void GameApplication::Run()
 
 		// 3Dの描画状態に依存せず、Sprite群の直前で共有設定を一度だけ適用する。
 		spriteRenderer_.BeginDraw();
-		sprite_.Draw();
+		for (const auto& sprite : sprites_)
+		{
+			sprite->Draw();
+		}
 
 		EndImGuiFrame();
 		dxCommon_.EndFrame();
@@ -640,7 +671,11 @@ void GameApplication::Finalize()
 	confettiParticles_.Finalize();
 	boardParticles_.Finalize();
 	particle_.Finalize();
-	sprite_.Finalize();
+	for (const auto& sprite : sprites_)
+	{
+		sprite->Finalize();
+	}
+	sprites_.clear();
 	spriteRenderer_.Finalize();
 	multiMaterial3d_.Finalize();
 	multiMesh3d_.Finalize();
@@ -652,6 +687,7 @@ void GameApplication::Finalize()
 	block3d_.Finalize();
 	object3d_.Finalize();
 	shaderCompiler_.Finalize();
+	TextureManager::Finalize();
 	dxCommon_.Finalize();
 	input_.Finalize();
 	winApp_.Finalize();
@@ -662,6 +698,30 @@ void GameApplication::Finalize()
 }
 
 #ifdef USE_IMGUI
+void GameApplication::DrawSpriteControls()
+{
+	if (sprites_.empty()) { return; }
+	if (selectedSpriteIndex_ >= sprites_.size()) { selectedSpriteIndex_ = 0; }
+
+	ImGui::Begin("Settings");
+	const std::string preview = "Sprite " + std::to_string(selectedSpriteIndex_ + 1);
+	if (ImGui::BeginCombo("Selected Sprite", preview.c_str()))
+	{
+		for (std::size_t i = 0; i < sprites_.size(); ++i)
+		{
+			const std::string label = "Sprite " + std::to_string(i + 1);
+			const bool selected = selectedSpriteIndex_ == i;
+			if (ImGui::Selectable(label.c_str(), selected)) { selectedSpriteIndex_ = i; }
+			if (selected) { ImGui::SetItemDefaultFocus(); }
+		}
+		ImGui::EndCombo();
+	}
+	ImGui::End();
+
+	// Sprite側のPushID(this)により、切り替えても各インスタンスのUI識別子は衝突しない。
+	sprites_[selectedSpriteIndex_]->DrawImGui();
+}
+
 void GameApplication::DrawEffectEditor()
 {
 	ImGui::SetNextWindowPos(ImVec2(20.0f, 74.0f), ImGuiCond_FirstUseEver);

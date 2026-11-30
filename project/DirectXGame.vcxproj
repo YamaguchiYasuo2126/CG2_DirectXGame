@@ -15,6 +15,7 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="engine\graphics\TextureManager.cpp" />
     <ClCompile Include="engine\2d\SpriteRenderer.cpp" />
     <ClCompile Include="engine\core\ConvertString.cpp">
       <Optimization Condition="'$(Configuration)|$(Platform)'=='Development|x64'">MaxSpeed</Optimization>
@@ -109,6 +110,7 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="engine\graphics\TextureManager.h" />
     <ClInclude Include="engine\2d\SpriteRenderer.h" />
     <ClInclude Include="engine\core\ConvertString.h" />
     <ClInclude Include="engine\graphics\D3DResourceLeakChecker.h" />

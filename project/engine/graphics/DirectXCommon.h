@@ -12,6 +12,8 @@ class Logger;
 // DirectX 12の初期化、フレーム開始/終了、共通Descriptorを担当する
 class DirectXCommon {
 public:
+	// ImGui・テクスチャ・インスタンシングが共有するSRVヒープ全体の容量。
+	static constexpr uint32_t kMaxSRVCount = 512;
 	// hwndへ表示する描画基盤を作成する。width/heightは描画領域のピクセル数。
 	void Initialize(HWND hwnd, int32_t width, int32_t height, Logger* logger);
 	// GPU完了を待ち、COMリソースとフェンス待機用イベントを破棄する。
@@ -20,6 +22,10 @@ public:
 	void BeginFrame();
 	// 記録したコマンドを送信し、垂直同期付き表示とGPU完了待ちを行う。
 	void EndFrame();
+	// 起動時など、フレーム描画の外で転送コマンドをまとめて記録・実行する。
+	void BeginResourceUpload();
+	void ExecuteResourceUpload(); // GPU完了まで待つ。戻った後に中間リソースを解放できる。
+	bool IsResourceUploadInProgress() const { return resourceUploadInProgress_; }
 
 	// ComPtrが所有する生ポインタを借用する。呼び出し側でReleaseしない。
 	ID3D12Device* GetDevice() const { return device_.Get(); }
@@ -67,6 +73,7 @@ private:
 	uint32_t descriptorSizeRTV_ = 0;
 	uint32_t descriptorSizeDSV_ = 0;
 	uint32_t nextSrvIndex_ = 1; // 0番はImGuiのフォント用に予約
+	bool resourceUploadInProgress_ = false;
 
 	// DirectXの各種COMオブジェクトです。ComPtrで自動的にReleaseされます。
 #ifdef _DEBUG

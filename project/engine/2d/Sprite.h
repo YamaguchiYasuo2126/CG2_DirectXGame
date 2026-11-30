@@ -6,6 +6,7 @@
 
 #include "Matrix4x4.h"
 #include "Vector2.h"
+#include "Vector4.h"
 #include "Transform.h"
 #include "VertexData.h"
 #include "Material.h"
@@ -39,6 +40,15 @@ public:
     float GetRotation() const { return rotation_; }
     void SetRotation(float rotation) { rotation_ = rotation; }
 
+    // 回転前の表示幅・高さ（ピクセル）。単位四角形のスケールとしてUpdateで反映する。
+    const Vector2& GetSize() const { return size_; }
+    void SetSize(const Vector2& size) { size_ = size; }
+
+    // Initialize後、Finalize前に使用する。RGBAをMap済みマテリアルへ直接読み書きする。
+    // テクスチャに乗算する色。白は元の色、alphaは0で透明・1で不透明。
+    const Vector4& GetColor() const;
+    void SetColor(const Vector4& color);
+
 private:
     // 共有設定は借用。Spriteより先に初期化し、Spriteの終了後に破棄する。
     SpriteRenderer* spriteRenderer_ = nullptr;
@@ -68,6 +78,7 @@ private:
     // Sprite自身が状態を所有する。呼び出し側に座標や角度の永続的な複製は不要。
     Vector2 position_{ 0.0f, 0.0f };
     float rotation_ = 0.0f;
+    Vector2 size_{ 640.0f, 360.0f };
 
     // UVTransform用の変数
     Transform uvTransformSprite_

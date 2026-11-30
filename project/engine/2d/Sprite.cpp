@@ -3,8 +3,10 @@
 #include "DirectXResource.h"
 #include "MatrixUtility.h"
 #include "SpriteRenderer.h"
+#include "TextureManager.h"
 
 #include <cassert>
+#include <cfloat>
 
 #ifdef USE_IMGUI
 #include "externals/imgui/imgui.h"
@@ -29,15 +31,19 @@ void Sprite::Initialize(SpriteRenderer* spriteRenderer) {
     // データを書き込むためにMapする
     vertexResourceSprite_->Map(0, nullptr, reinterpret_cast<void**>(&vertexDataSprite_));
 
-    // 頂点データは重複をなくし、4つ（0, 1, 2, 3）だけ定義
-    vertexDataSprite_[0].position = { 0.0f, 360.0f, 0.0f, 1.0f }; // 左下 (Index: 0)
+    // 1x1の単位四角形。表示サイズは頂点ではなく、Updateのスケールで指定する。
+    vertexDataSprite_[0].position = { 0.0f, 1.0f, 0.0f, 1.0f }; // 左下 (Index: 0)
     vertexDataSprite_[0].texcoord = { 0.0f, 1.0f };
+    vertexDataSprite_[0].normal = { 0.0f, 0.0f, -1.0f };
     vertexDataSprite_[1].position = { 0.0f, 0.0f, 0.0f, 1.0f };   // 左上 (Index: 1)
     vertexDataSprite_[1].texcoord = { 0.0f, 0.0f };
-    vertexDataSprite_[2].position = { 640.0f, 360.0f, 0.0f, 1.0f };// 右下 (Index: 2)
+    vertexDataSprite_[1].normal = { 0.0f, 0.0f, -1.0f };
+    vertexDataSprite_[2].position = { 1.0f, 1.0f, 0.0f, 1.0f }; // 右下 (Index: 2)
     vertexDataSprite_[2].texcoord = { 1.0f, 1.0f };
-    vertexDataSprite_[3].position = { 640.0f, 0.0f, 0.0f, 1.0f };  // 右上 (Index: 3)
+    vertexDataSprite_[2].normal = { 0.0f, 0.0f, -1.0f };
+    vertexDataSprite_[3].position = { 1.0f, 0.0f, 0.0f, 1.0f }; // 右上 (Index: 3)
     vertexDataSprite_[3].texcoord = { 1.0f, 0.0f };
+    vertexDataSprite_[3].normal = { 0.0f, 0.0f, -1.0f };
 
     // Indexは6つ必要なので、要素数を6
     indexResourceSprite_ = DirectXResource::CreateBufferResource(dxCommon->GetDevice(), sizeof(uint32_t) * 6);
@@ -87,6 +93,16 @@ void Sprite::Initialize(SpriteRenderer* spriteRenderer) {
     materialDataSprite_->uvTransform = MatrixUtility::MakeIdentity4x4();
 }
 
+const Vector4& Sprite::GetColor() const {
+    assert(materialDataSprite_ != nullptr);
+    return materialDataSprite_->color;
+}
+
+void Sprite::SetColor(const Vector4& color) {
+    assert(materialDataSprite_ != nullptr);
+    materialDataSprite_->color = color;
+}
+
 void Sprite::Update() {
     DirectXCommon* dxCommon = spriteRenderer_->GetDirectXCommon();
 
@@ -94,7 +110,7 @@ void Sprite::Update() {
 
     // 2Dの状態を行列生成用の3D Transformへ変換する。Z座標とX/Y回転は使わない。
     const Transform transformSprite{
-        { 1.0f, 1.0f, 1.0f },
+        { size_.x, size_.y, 1.0f },
         { 0.0f, 0.0f, rotation_ },
         { position_.x, position_.y, 0.0f }
     };
@@ -141,8 +157,9 @@ void Sprite::Draw() {
     // 1番のRootParameter（VertexShaderのWVP行列用）をSprite用のバッファに差し替え
     commandList->SetGraphicsRootConstantBufferView(1, transformationMatrixResourceSprite_->GetGPUVirtualAddress());
 
-    // 明示的にuvCheckerのSRVをセットする
-    commandList->SetGraphicsRootDescriptorTable(2, dxCommon->GetSrvGpuHandle(1));
+    // SRV番号へ依存せず、共有管理されたテクスチャのハンドルを参照する。
+    commandList->SetGraphicsRootDescriptorTable(2,
+        TextureManager::GetInstance()->GetSrvHandleGPU("resources/uvChecker.png"));
 
     // インデックスを使う
     // (描画するインデックス数, インスタンス数, インデックスの開始位置, 頂点の開始位置, インスタンスの開始位置)
@@ -178,9 +195,19 @@ void Sprite::DrawImGui()
         if (ImGui::SliderAngle("Rotation", &rotation, -180.0f, 180.0f)) {
             SetRotation(rotation);
         }
+        Vector2 size = GetSize();
+        if (ImGui::DragFloat2("Size (px)", &size.x, 1.0f, 1.0f, FLT_MAX,
+            "%.1f", ImGuiSliderFlags_AlwaysClamp)) {
+            SetSize(size);
+        }
         if (ImGui::Button("Reset Transform")) {
             SetPosition({ 0.0f, 0.0f });
             SetRotation(0.0f);
+            SetSize({ 640.0f, 360.0f });
+        }
+        Vector4 color = GetColor();
+        if (ImGui::ColorEdit4("Color (RGBA)", &color.x, ImGuiColorEditFlags_AlphaBar)) {
+            SetColor(color);
         }
         ImGui::DragFloat2("UV Translate", &uvTransformSprite_.translate.x, 0.01f, -10.0f, 10.0f);
         ImGui::DragFloat2("UV Scale", &uvTransformSprite_.scale.x, 0.01f, -10.0f, 10.0f);
