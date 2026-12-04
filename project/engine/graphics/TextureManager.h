@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <d3d12.h>
@@ -23,10 +24,13 @@ public:
     // 同じパスを読み込み済みなら、リソースもSRVも増やさず何もしない。
     void LoadTexture(const std::string& filePath);
     const DirectX::TexMetadata& GetMetadata(const std::string& filePath) const;
+    const DirectX::TexMetadata& GetMetadata(uint32_t textureIndex) const;
     D3D12_GPU_DESCRIPTOR_HANDLE GetSrvHandleGPU(const std::string& filePath) const;
+    // textureDatas_内の要素番号。共有SRVヒープの番号とは異なる。
+    uint32_t GetTextureIndexByFilePath(const std::string& filePath) const;
+    D3D12_GPU_DESCRIPTOR_HANDLE GetSrvHandleGPU(uint32_t textureIndex) const;
+    const std::string& GetTextureFilePath(uint32_t textureIndex) const;
     std::size_t GetTextureCount() const { return textureDatas_.size(); }
-
-    // SRVインデックスの開始番号
 
     // ExecuteResourceUploadのGPU完了待ちの後に限り、転送バッファをまとめて解放する。
     void ReleaseIntermediateResources();

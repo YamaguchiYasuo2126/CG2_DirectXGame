@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <stdexcept>
 #include <utility>
 
@@ -37,19 +38,36 @@ std::string TextureManager::NormalizePath(const std::string& filePath) {
 }
 
 const TextureManager::TextureData& TextureManager::FindTexture(const std::string& filePath) const {
+    return textureDatas_.at(GetTextureIndexByFilePath(filePath));
+}
+
+uint32_t TextureManager::GetTextureIndexByFilePath(const std::string& filePath) const {
     const std::string key = NormalizePath(filePath);
     const auto it = std::find_if(textureDatas_.begin(), textureDatas_.end(),
         [&](const TextureData& data) { return data.filePath == key; });
     if (it == textureDatas_.end()) { throw std::out_of_range("Texture is not loaded: " + filePath); }
-    return *it;
+    return static_cast<uint32_t>(std::distance(textureDatas_.begin(), it));
 }
 
 const DirectX::TexMetadata& TextureManager::GetMetadata(const std::string& filePath) const {
     return FindTexture(filePath).metadata;
 }
 
+const DirectX::TexMetadata& TextureManager::GetMetadata(uint32_t textureIndex) const {
+    return textureDatas_.at(textureIndex).metadata;
+}
+
 D3D12_GPU_DESCRIPTOR_HANDLE TextureManager::GetSrvHandleGPU(const std::string& filePath) const {
     return FindTexture(filePath).srvHandleGPU;
+}
+
+D3D12_GPU_DESCRIPTOR_HANDLE TextureManager::GetSrvHandleGPU(uint32_t textureIndex) const {
+    // atで全構成に範囲チェックを適用。テクスチャ番号をSRV番号へ直接加算しない。
+    return textureDatas_.at(textureIndex).srvHandleGPU;
+}
+
+const std::string& TextureManager::GetTextureFilePath(uint32_t textureIndex) const {
+    return textureDatas_.at(textureIndex).filePath;
 }
 
 void TextureManager::LoadTexture(const std::string& filePath) {

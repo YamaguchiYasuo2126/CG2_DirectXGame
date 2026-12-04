@@ -96,18 +96,22 @@ void GameApplication::Initialize()
 	multiMesh3d_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "multiMesh.obj", "Multi Mesh");
 	multiMaterial3d_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "multiMaterial.obj", "Multi Material");
 	spriteRenderer_.Initialize(&dxCommon_, &shaderCompiler_);
+	const std::array<const char*, 2> spriteTexturePaths{
+		"resources/uvChecker.png", "resources/monsterBall.png"
+	};
+	for (const char* path : spriteTexturePaths) { textureManager->LoadTexture(path); }
 	// 描画ルールは共有し、行列・色・頂点バッファは各Spriteで独立して作成する。
 	constexpr std::size_t kSpriteCount = 5;
 	sprites_.reserve(kSpriteCount);
 	for (std::size_t i = 0; i < kSpriteCount; ++i)
 	{
-		// 5回要求しても実際の画像読み込み・SRV生成は初回だけ。
-		textureManager->LoadTexture("resources/uvChecker.png");
+		const char* texturePath = spriteTexturePaths[i % spriteTexturePaths.size()];
 		auto sprite = std::make_unique<Sprite>();
-		sprite->Initialize(&spriteRenderer_);
+		sprite->Initialize(&spriteRenderer_, texturePath);
 		sprite->SetPosition({ 16.0f + 176.0f * static_cast<float>(i), 8.0f });
 		sprite->SetSize({ 96.0f, 64.0f });
 		sprites_.push_back(std::move(sprite));
+		logger_.Log("Sprite " + std::to_string(i + 1) + " texture: " + texturePath);
 	}
 	selectedSpriteIndex_ = 0;
 	logger_.Log("Initialized sprites: " + std::to_string(sprites_.size()));
