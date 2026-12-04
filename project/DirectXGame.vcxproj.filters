@@ -92,6 +92,9 @@
     <ClCompile Include="engine\2d\Sprite.cpp">
       <Filter>ソース ファイル\engine\2d</Filter>
     </ClCompile>
+    <ClCompile Include="engine\2d\SpriteRenderer.cpp">
+      <Filter>ソース ファイル\engine\2d</Filter>
+    </ClCompile>
     <ClCompile Include="engine\3d\DebugCamera.cpp">
       <Filter>ソース ファイル\engine\3d</Filter>
     </ClCompile>
@@ -123,6 +126,9 @@
       <Filter>ソース ファイル\engine\graphics</Filter>
     </ClCompile>
     <ClCompile Include="engine\graphics\DirectXResource.cpp">
+      <Filter>ソース ファイル\engine\graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="engine\graphics\TextureManager.cpp">
       <Filter>ソース ファイル\engine\graphics</Filter>
     </ClCompile>
     <ClCompile Include="engine\graphics\ShaderCompiler.cpp">
@@ -167,6 +173,9 @@
       <Filter>imgui</Filter>
     </ClInclude>
     <ClInclude Include="engine\2d\Sprite.h">
+      <Filter>ヘッダー ファイル\engine\2d</Filter>
+    </ClInclude>
+    <ClInclude Include="engine\2d\SpriteRenderer.h">
       <Filter>ヘッダー ファイル\engine\2d</Filter>
     </ClInclude>
     <ClInclude Include="engine\3d\DebugCamera.h">
@@ -226,6 +235,9 @@
     <ClInclude Include="engine\graphics\DirectXResource.h">
       <Filter>ヘッダー ファイル\engine\graphics</Filter>
     </ClInclude>
+    <ClInclude Include="engine\graphics\TextureManager.h">
+      <Filter>ヘッダー ファイル\engine\graphics</Filter>
+    </ClInclude>
     <ClInclude Include="engine\graphics\ShaderCompiler.h">
       <Filter>ヘッダー ファイル\engine\graphics</Filter>
     </ClInclude>
@@ -261,6 +273,12 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <FxCompile Include="resources\shaders\Sprite.VS.hlsl">
+      <Filter>シェーダーファイル</Filter>
+    </FxCompile>
+    <FxCompile Include="resources\shaders\Sprite.PS.hlsl">
+      <Filter>シェーダーファイル</Filter>
+    </FxCompile>
     <FxCompile Include="resources\shaders\Object3d.PS.hlsl">
       <Filter>シェーダーファイル</Filter>
     </FxCompile>
@@ -319,6 +337,9 @@
     </Text>
   </ItemGroup>
   <ItemGroup>
+    <None Include="resources\shaders\Sprite.hlsli">
+      <Filter>シェーダーファイル</Filter>
+    </None>
     <None Include="resources\shaders\Object3d.hlsli">
       <Filter>シェーダーファイル</Filter>
     </None>

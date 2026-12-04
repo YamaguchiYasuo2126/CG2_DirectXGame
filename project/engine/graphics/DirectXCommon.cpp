@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <format>
+#include <stdexcept>
 
 #include <dxgidebug.h>
 
@@ -66,6 +67,7 @@ void DirectXCommon::Finalize() {
 }
 
 void DirectXCommon::BeginFrame() {
+	assert(!resourceUploadInProgress_);
 	// 前フレームの記録内容を消して、このフレーム用に再利用します。
 	HRESULT hr = commandAllocator_->Reset();
 	assert(SUCCEEDED(hr));
@@ -132,8 +134,30 @@ D3D12_GPU_DESCRIPTOR_HANDLE DirectXCommon::GetSrvGpuHandle(uint32_t index) const
 }
 
 uint32_t DirectXCommon::AllocateSrvIndex() {
-	assert(nextSrvIndex_ < 128);
+	if (nextSrvIndex_ >= kMaxSRVCount) {
+		throw std::runtime_error("SRV descriptor heap is full");
+	}
 	return nextSrvIndex_++;
+}
+
+void DirectXCommon::BeginResourceUpload() {
+	if (resourceUploadInProgress_) { throw std::logic_error("Resource upload is already recording"); }
+	WaitForGpu();
+	HRESULT hr = commandAllocator_->Reset();
+	if (FAILED(hr)) { throw std::runtime_error("Could not reset resource upload allocator"); }
+	hr = commandList_->Reset(commandAllocator_.Get(), nullptr);
+	if (FAILED(hr)) { throw std::runtime_error("Could not reset resource upload command list"); }
+	resourceUploadInProgress_ = true;
+}
+
+void DirectXCommon::ExecuteResourceUpload() {
+	if (!resourceUploadInProgress_) { throw std::logic_error("Resource upload is not recording"); }
+	const HRESULT hr = commandList_->Close();
+	if (FAILED(hr)) { throw std::runtime_error("Could not close resource upload command list"); }
+	ID3D12CommandList* lists[] = { commandList_.Get() };
+	commandQueue_->ExecuteCommandLists(1, lists);
+	WaitForGpu();
+	resourceUploadInProgress_ = false;
 }
 
 D3D12_CPU_DESCRIPTOR_HANDLE DirectXCommon::GetCPUDescriptorHandle(ID3D12DescriptorHeap* descriptorHeap, uint32_t descriptorSize, uint32_t index) const {
@@ -280,7 +304,7 @@ void DirectXCommon::CreateSwapChain(HWND hwnd) {
 void DirectXCommon::CreateDescriptorHeaps() {
 	// RTVは描画先、SRVはシェーダー参照、DSVは深度用のDescriptorを置きます。
 	rtvDescriptorHeap_ = DirectXResource::CreateDescriptorHeap(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kBackBufferCount, false);
-	srvDescriptorHeap_ = DirectXResource::CreateDescriptorHeap(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 128, true);
+	srvDescriptorHeap_ = DirectXResource::CreateDescriptorHeap(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kMaxSRVCount, true);
 	dsvDescriptorHeap_ = DirectXResource::CreateDescriptorHeap(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1, false);
 }
 

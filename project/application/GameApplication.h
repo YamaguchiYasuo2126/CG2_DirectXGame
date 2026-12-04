@@ -6,6 +6,7 @@
 #include "ShaderCompiler.h"
 #include "WinApp.h"
 #include "Sprite.h"
+#include "SpriteRenderer.h"
 #include "Input.h"
 #include "DebugCamera.h"
 #include "FrameTimer.h"
@@ -16,8 +17,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <random>
 #include <string>
+#include <vector>
 
 // アプリ全体の初期化、メインループ、終了処理をまとめるクラス
 class GameApplication {
@@ -77,6 +80,7 @@ private:
 	void FinalizeImGui();
 #ifdef USE_IMGUI
 	void DrawEffectEditor();
+	void DrawSpriteControls();
 #endif
 
 	// 各機能クラスをここで所有し、寿命をまとめて管理
@@ -124,7 +128,10 @@ private:
 	Object3d multiMesh3d_;
 	Object3d multiMaterial3d_;
 	Object3d fence3d_;
-	Sprite sprite_;
+	SpriteRenderer spriteRenderer_; // 全スプライトで共有する描画設定を一つだけ所有。
+	// 個々のSpriteのGPUリソースと状態を所有する。共有Rendererより先に解放する。
+	std::vector<std::unique_ptr<Sprite>> sprites_;
+	std::size_t selectedSpriteIndex_ = 0; // ImGuiで編集する対象。状態そのものは各Spriteが保持。
 	// 演出の種類ごとに独立した粒プールと描画設定を持つ。
 	Particle particle_;
 	Particle boardParticles_;
