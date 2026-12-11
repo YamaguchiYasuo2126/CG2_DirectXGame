@@ -1,8 +1,10 @@
 #include "ModelLoader.h"
 
 #include <cassert>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
+#include "ConvertString.h"
 
 namespace
 {
@@ -26,7 +28,8 @@ ModelData ModelLoader::LoadObjFile(const std::string& directoryPath, const std::
     std::vector<Vector3> normals;
     std::vector<Vector2> texcoords;
 
-    std::ifstream file(directoryPath + "/" + filename);
+    // ModelManagerから渡されるUTF-8の絶対パスを、Windowsのファイルパスへ変換する。
+    std::ifstream file(std::filesystem::path(ConvertString(directoryPath + "/" + filename)));
     assert(file.is_open());
 
     std::string currentMeshName = "Default";
@@ -141,7 +144,7 @@ ModelData ModelLoader::LoadObjFile(const std::string& directoryPath, const std::
 std::vector<MaterialData> ModelLoader::LoadMaterialTemplateFile(const std::string& directoryPath, const std::string& filename)
 {
     std::vector<MaterialData> materials;
-    std::ifstream file(directoryPath + "/" + filename);
+    std::ifstream file(std::filesystem::path(ConvertString(directoryPath + "/" + filename)));
     assert(file.is_open());
 
     MaterialData* currentMaterial = nullptr;

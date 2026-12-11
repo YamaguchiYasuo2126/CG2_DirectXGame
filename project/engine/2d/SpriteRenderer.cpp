@@ -12,6 +12,7 @@ void SpriteRenderer::Initialize(DirectXCommon* dxCommon, ShaderCompiler* shaderC
     assert(dxCommon != nullptr && shaderCompiler != nullptr);
     assert(dxCommon_ == nullptr);
     dxCommon_ = dxCommon;
+    // PSOはルートシグネチャを参照するため、受け渡し規約を先に作成する。
     CreateRootSignature();
     CreatePipelineState(shaderCompiler);
 }
@@ -24,6 +25,7 @@ void SpriteRenderer::Finalize() {
 }
 
 void SpriteRenderer::BeginDraw() const {
+    // 他の描画処理が同じコマンドリストの状態を変えていても、2D用設定へ戻す。
     assert(dxCommon_ != nullptr && rootSignature_ != nullptr && pipelineState_ != nullptr);
     ID3D12GraphicsCommandList* commandList = dxCommon_->GetCommandList();
     commandList->SetGraphicsRootSignature(rootSignature_.Get());
@@ -32,6 +34,7 @@ void SpriteRenderer::BeginDraw() const {
 }
 
 void SpriteRenderer::CreateRootSignature() {
+    // ピクセルシェーダーのt0へ、描画するSpriteが選んだテクスチャ1枚を接続する。
     D3D12_DESCRIPTOR_RANGE textureRange{};
     textureRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     textureRange.NumDescriptors = 1;
@@ -51,6 +54,7 @@ void SpriteRenderer::CreateRootSignature() {
     parameters[2].DescriptorTable.NumDescriptorRanges = 1;
     parameters[2].DescriptorTable.pDescriptorRanges = &textureRange;
 
+    // s0は固定の線形補間サンプラー。UVが0～1を超えると画像を繰り返す。
     D3D12_STATIC_SAMPLER_DESC sampler{};
     sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
     sampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
@@ -68,6 +72,7 @@ void SpriteRenderer::CreateRootSignature() {
     desc.NumStaticSamplers = 1;
     desc.pStaticSamplers = &sampler;
 
+    // 設定をシリアライズしてからGPU用オブジェクトを生成する。中間Blobはこの関数内だけで使用。
     Microsoft::WRL::ComPtr<ID3DBlob> signature;
     Microsoft::WRL::ComPtr<ID3DBlob> error;
     HRESULT hr = D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &error);
@@ -83,6 +88,7 @@ void SpriteRenderer::CreatePipelineState(ShaderCompiler* shaderCompiler) {
         { "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(VertexData, position), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
         { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(VertexData, texcoord), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
     };
+    // シェーダーは共有PSO作成時のみコンパイルし、Sprite追加時や毎フレームには実行しない。
     const auto vertexShader = shaderCompiler->Compile(L"resources/shaders/Sprite.VS.hlsl", L"vs_6_0");
     const auto pixelShader = shaderCompiler->Compile(L"resources/shaders/Sprite.PS.hlsl", L"ps_6_0");
 
@@ -103,6 +109,7 @@ void SpriteRenderer::CreatePipelineState(ShaderCompiler* shaderCompiler) {
     blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
     blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
 
+    // 片軸反転で頂点の巻き順が逆転しても描けるよう、表裏のカリングを行わない。
     desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
     desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
     desc.RasterizerState.DepthClipEnable = TRUE;
@@ -111,6 +118,7 @@ void SpriteRenderer::CreatePipelineState(ShaderCompiler* shaderCompiler) {
     desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
     desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
     desc.DSVFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
+    // バックバッファの形式と一致させ、MSAAを使わない1サンプル描画とする。
     desc.NumRenderTargets = 1;
     desc.RTVFormats[0] = dxCommon_->GetRenderTargetFormat();
     desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;

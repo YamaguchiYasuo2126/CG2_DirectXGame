@@ -82,19 +82,37 @@ void GameApplication::Initialize()
 	textureManager->Initialize(&dxCommon_);
 	dxCommon_.BeginResourceUpload();
 	shaderCompiler_.Initialize(&logger_);
-	object3d_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "plane.obj", "Plane");
-	// ブロック
-	block3d_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "riverStone.obj", "Block", "resources/riverStone", false);
-	// モデルの大きい口は+Y側。X軸回転で口を斜め上・カメラ側へ向ける。
-	cracker3d_.Initialize(&dxCommon_, &shaderCompiler_, &logger_,
-		"cracker.obj", "Cracker", "resources/cracker", false);
-	// 球
-	sphere3d_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "sphere", "Sphere");
-	teapot3d_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "teapot.obj", "Utah Teapot");
-	bunny3d_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "bunny.obj", "Stanford Bunny");
-	fence3d_.Initialize(&dxCommon_, &shaderCompiler_, &logger_,"fence.obj", "Fence", "resources/fence");
-	multiMesh3d_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "multiMesh.obj", "Multi Mesh");
-	multiMaterial3d_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "multiMaterial.obj", "Multi Material");
+	object3dRenderer_.Initialize(&dxCommon_, &shaderCompiler_, &logger_);
+	auto* modelManager = ModelManager::GetInstance();
+	modelManager->Initialize(&dxCommon_);
+	// 資料のmain.cpp相当。見た目はマネージャへ登録し、配置側には検索した参照を設定する。
+	auto initializeObject = [this, modelManager](Object3d& object, const char* modelPath,
+		const char* objectName, bool enableBlend = true) {
+		modelManager->LoadModel(modelPath);
+		object.Initialize(&object3dRenderer_, objectName, enableBlend);
+		object.SetModel(modelPath);
+	};
+	initializeObject(object3d_, "resources/plane.obj", "Plane");
+	initializeObject(block3d_, "resources/riverStone/riverStone.obj", "Block", false);
+	initializeObject(cracker3d_, "resources/cracker/cracker.obj", "Cracker", false);
+	initializeObject(sphere3d_, ModelManager::kSphereModelPath, "Sphere");
+	initializeObject(teapot3d_, "resources/teapot.obj", "Utah Teapot");
+	initializeObject(bunny3d_, "resources/bunny.obj", "Stanford Bunny");
+	initializeObject(fence3d_, "resources/fence/fence.obj", "Fence");
+	initializeObject(multiMesh3d_, "resources/multiMesh.obj", "Multi Mesh");
+	initializeObject(multiMaterial3d_, "resources/multiMaterial.obj", "Multi Material");
+	// 初期配置は見た目のファイル名ではなく、シーン側で決める。
+	sphere3d_.SetRotate({});
+	sphere3d_.SetTranslate({ 3.0f, 0.0f, 0.0f });
+	teapot3d_.SetRotate({});
+	teapot3d_.SetTranslate({ 0.0f, -1.5f, 0.0f });
+	bunny3d_.SetRotate({});
+	bunny3d_.SetTranslate({ -3.0f, -1.2f, 0.0f });
+	multiMesh3d_.SetRotate({});
+	multiMesh3d_.SetTranslate({ 0.0f, 2.5f, 0.0f });
+	multiMaterial3d_.SetRotate({});
+	multiMaterial3d_.SetTranslate({ 4.5f, -1.5f, 0.0f });
+	logger_.Log("ModelManager cached models: " + std::to_string(modelManager->GetModelCount()));
 	spriteRenderer_.Initialize(&dxCommon_, &shaderCompiler_);
 	const std::array<const char*, 2> spriteTexturePaths{
 		"resources/uvChecker.png", "resources/monsterBall.png"
@@ -586,8 +604,12 @@ void GameApplication::Run()
 		multiMesh3d_.DrawImGui();
 		multiMaterial3d_.DrawImGui();
 
+		// マテリアルは配置数ではなくModelごとに一度更新する。ImGuiの変更も即時反映。
+		ModelManager::GetInstance()->Update();
+
 		// 描画
 		// カメラの描画距離内にある障害物をすべて描く。
+		object3dRenderer_.BeginDraw(false);
 		for (Obstacle& obstacle : obstacles_)
 		{
 			if (!obstacle.visible || obstacle.type == ObstacleType::Leaf ||
@@ -690,6 +712,8 @@ void GameApplication::Finalize()
 	cracker3d_.Finalize();
 	block3d_.Finalize();
 	object3d_.Finalize();
+	ModelManager::Finalize();
+	object3dRenderer_.Finalize();
 	shaderCompiler_.Finalize();
 	TextureManager::Finalize();
 	dxCommon_.Finalize();

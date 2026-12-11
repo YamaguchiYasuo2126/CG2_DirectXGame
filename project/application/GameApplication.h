@@ -3,6 +3,8 @@
 #include "DirectXCommon.h"
 #include "Logger.h"
 #include "Object3d.h"
+#include "Object3dRenderer.h"
+#include "ModelManager.h"
 #include "ShaderCompiler.h"
 #include "WinApp.h"
 #include "Sprite.h"
@@ -119,6 +121,7 @@ private:
 	DebugCamera debugCamera_;
 	ShaderCompiler shaderCompiler_;
 	FrameTimer frameTimer_; // 移動・寿命・発生頻度の基準となるフレーム経過秒数を供給。
+	Object3dRenderer object3dRenderer_; // 全Object3dで描画ルールを共有する。
 	Object3d object3d_;
 	Object3d block3d_;
 	Object3d cracker3d_;
