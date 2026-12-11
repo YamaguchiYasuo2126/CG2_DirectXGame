@@ -18,6 +18,7 @@
 #endif
 
 void Sprite::Initialize(SpriteRenderer* spriteRenderer, const std::string& textureFilePath) {
+    // 画像は新規ロードせず登録済みの番号を取得する。GPUバッファだけをSpriteごとに作る。
     assert(spriteRenderer != nullptr && spriteRenderer->GetDirectXCommon() != nullptr);
     SetTexture(textureFilePath);
     // 指定がなければ元画像のピクセルサイズで表示。呼び出し側のSetSizeで変更できる。
@@ -36,7 +37,7 @@ void Sprite::Initialize(SpriteRenderer* spriteRenderer, const std::string& textu
     vertexBufferViewSprite_.SizeInBytes = sizeof(VertexData) * 4;
     vertexBufferViewSprite_.StrideInBytes = sizeof(VertexData);
 
-    // データを書き込むためにMapする
+    // 毎フレーム頂点を更新できるよう、CPUからアクセスするMap先を保持する。
     vertexResourceSprite_->Map(0, nullptr, reinterpret_cast<void**>(&vertexDataSprite_));
 
     // 1x1の単位四角形。表示サイズは頂点ではなく、Updateのスケールで指定する。
@@ -85,7 +86,7 @@ void Sprite::Initialize(SpriteRenderer* spriteRenderer, const std::string& textu
     transformationMatrixDataSprite_->WVP = MatrixUtility::MakeIdentity4x4();
     transformationMatrixDataSprite_->World = MatrixUtility::MakeIdentity4x4();
 
-    // Sprite用のマテリアルリソースを作る
+    // 個別の色とUV行列を持たせるため、画像を共有していてもマテリアルは別に確保する。
     materialResourceSprite_ = DirectXResource::CreateBufferResource(dxCommon->GetDevice(), sizeof(Material));
 
     // データを書き込むためにMapする
@@ -102,16 +103,19 @@ void Sprite::Initialize(SpriteRenderer* spriteRenderer, const std::string& textu
 }
 
 const Vector4& Sprite::GetColor() const {
+    // 別の色変数は持たず、描画に使う定数バッファ内の値をそのまま返す。
     assert(materialDataSprite_ != nullptr);
     return materialDataSprite_->color;
 }
 
 void Sprite::SetTexture(const std::string& textureFilePath) {
+    // 未登録パスの検出はTextureManagerに任せる。描画中に新規転送は行わない。
     textureIndex_ = TextureManager::GetInstance()->GetTextureIndexByFilePath(textureFilePath);
     AdjustTextureSize();
 }
 
 void Sprite::AdjustTextureSize() {
+    // 画像を切り替えた際、以前の画像サイズに由来する切り取り範囲を持ち越さない。
     const auto& metadata = TextureManager::GetInstance()->GetMetadata(textureIndex_);
     textureLeftTop_ = { 0.0f, 0.0f };
     textureSize_ = { static_cast<float>(metadata.width), static_cast<float>(metadata.height) };
@@ -129,6 +133,7 @@ void Sprite::ClampTextureRect() {
 }
 
 void Sprite::SetTextureLeftTop(const Vector2& leftTop) {
+    // NaNや無限大はclampで正しく範囲補正できないため、代入前に拒否する。
     if (!std::isfinite(leftTop.x) || !std::isfinite(leftTop.y)) {
         throw std::invalid_argument("Texture crop origin must be finite");
     }
@@ -137,6 +142,7 @@ void Sprite::SetTextureLeftTop(const Vector2& leftTop) {
 }
 
 void Sprite::SetTextureSize(const Vector2& size) {
+    // 幅・高さは有限値を前提とし、負値や画像外の有限値は後段で範囲内へ補正する。
     if (!std::isfinite(size.x) || !std::isfinite(size.y)) {
         throw std::invalid_argument("Texture crop size must be finite");
     }
@@ -145,6 +151,7 @@ void Sprite::SetTextureSize(const Vector2& size) {
 }
 
 void Sprite::SetColor(const Vector4& color) {
+    // Map済みマテリアルへ直接反映するため、色変更専用のコピー処理は不要。
     assert(materialDataSprite_ != nullptr);
     materialDataSprite_->color = color;
 }
@@ -199,7 +206,7 @@ void Sprite::Update() {
     // ビュー行列（2Dなので単位行列）
     Matrix4x4 viewMatrixSprite = MatrixUtility::MakeIdentity4x4();
 
-    // プロジェクション行列（平行投影）
+    // クライアント領域の左上を(0,0)とする平行投影で、ピクセル座標を描画空間へ変換する。
     float clientWidth = float(dxCommon->GetWidth());
     float clientHeight = float(dxCommon->GetHeight());
     Matrix4x4 projectionMatrixSprite = MatrixUtility::MakeOrthographicMatrix(0.0f, 0.0f, clientWidth, clientHeight, 0.0f, 100.0f);
@@ -220,6 +227,7 @@ void Sprite::Update() {
 }
 
 void Sprite::Draw() {
+    // RootSignature・PSO・TopologyはSpriteRenderer::BeginDrawが設定済みであること。
     DirectXCommon* dxCommon = spriteRenderer_->GetDirectXCommon();
     // コマンドリストを取得
     ID3D12GraphicsCommandList* commandList = dxCommon->GetCommandList();
@@ -248,6 +256,7 @@ void Sprite::Draw() {
 
 void Sprite::Finalize()
 {
+    // GPU完了待ちは呼び出し側の責務。借用している画像やRendererはここで解放しない。
     vertexResourceSprite_.Reset();
     indexResourceSprite_.Reset();
     transformationMatrixResourceSprite_.Reset();
@@ -263,10 +272,12 @@ void Sprite::DrawImGui()
 {
 #ifdef USE_IMGUI
     ImGui::Begin("Settings");
+    // 同じラベルの操作部品を複数Spriteで使っても、インスタンスごとに識別できる。
     ImGui::PushID(this);
     if (ImGui::CollapsingHeader("Sprite", ImGuiTreeNodeFlags_DefaultOpen)) {
         auto* textures = TextureManager::GetInstance();
         const auto textureLabel = [](const std::string& path) {
+            // 表示名はファイル名だけとし、登録キーの絶対パスは変更しない。
             return ConvertString(std::filesystem::path(ConvertString(path)).filename().wstring());
         };
         const std::string currentTexture = textureLabel(textures->GetTextureFilePath(textureIndex_));
@@ -284,6 +295,7 @@ void Sprite::DrawImGui()
             }
             ImGui::EndCombo();
         }
+        // 切り取りはUVではなくピクセル単位で編集し、setterを通して画像内へ補正する。
         Vector2 cropOrigin = GetTextureLeftTop();
         if (ImGui::DragFloat2("Crop Origin (px)", &cropOrigin.x, 1.0f)) {
             SetTextureLeftTop(cropOrigin);
@@ -322,6 +334,7 @@ void Sprite::DrawImGui()
             SetFlipY(flipY);
         }
         if (ImGui::Button("Reset Transform")) {
+            // 配置の編集項目だけを既定値へ戻す。画像・色・切り取り・UV変換は維持する。
             SetPosition({ 0.0f, 0.0f });
             SetRotation(0.0f);
             SetSize({ 640.0f, 360.0f });
@@ -333,6 +346,7 @@ void Sprite::DrawImGui()
         if (ImGui::ColorEdit4("Color (RGBA)", &color.x, ImGuiColorEditFlags_AlphaBar)) {
             SetColor(color);
         }
+        // ここでは編集値だけを変え、UpdateでまとめてUV変換行列へ反映する。
         ImGui::DragFloat2("UV Translate", &uvTransformSprite_.translate.x, 0.01f, -10.0f, 10.0f);
         ImGui::DragFloat2("UV Scale", &uvTransformSprite_.scale.x, 0.01f, -10.0f, 10.0f);
         ImGui::SliderAngle("UV Rotate", &uvTransformSprite_.rotate.z);

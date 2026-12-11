@@ -14,6 +14,7 @@
 TextureManager* TextureManager::instance_ = nullptr;
 
 TextureManager* TextureManager::GetInstance() {
+    // Finalize後に取得し直した場合も新規生成されるため、再びInitializeが必要。
     if (instance_ == nullptr) { instance_ = new TextureManager(); }
     return instance_;
 }
@@ -22,11 +23,13 @@ void TextureManager::Initialize(DirectXCommon* dxCommon) {
     if (dxCommon == nullptr || dxCommon_ != nullptr) {
         throw std::logic_error("TextureManager needs an initialized DirectXCommon and only one Initialize call");
     }
+    // 再確保を減らすための予約。SRVヒープの実際の上限チェックはAllocateSrvIndexが担当する。
     textureDatas_.reserve(DirectXCommon::kMaxSRVCount);
     dxCommon_ = dxCommon;
 }
 
 void TextureManager::Finalize() {
+    // 各TextureDataのComPtrもデストラクターで解放する。GPU完了待ちは呼び出し側で済ませる。
     delete instance_;
     instance_ = nullptr;
 }
@@ -42,10 +45,12 @@ const TextureManager::TextureData& TextureManager::FindTexture(const std::string
 }
 
 uint32_t TextureManager::GetTextureIndexByFilePath(const std::string& filePath) const {
+    // パス検索を行うのは初期化・画像切り替え時。以降は返した番号で直接参照できる。
     const std::string key = NormalizePath(filePath);
     const auto it = std::find_if(textureDatas_.begin(), textureDatas_.end(),
         [&](const TextureData& data) { return data.filePath == key; });
     if (it == textureDatas_.end()) { throw std::out_of_range("Texture is not loaded: " + filePath); }
+    // vectorの要素位置を返す。SRVヒープのインデックスとは区別する。
     return static_cast<uint32_t>(std::distance(textureDatas_.begin(), it));
 }
 
@@ -71,6 +76,7 @@ const std::string& TextureManager::GetTextureFilePath(uint32_t textureIndex) con
 }
 
 void TextureManager::LoadTexture(const std::string& filePath) {
+    // 重複判定を転送状態のチェックより先に行い、登録済み画像の指定は描画中でも許可する。
     if (dxCommon_ == nullptr) { throw std::logic_error("TextureManager is not initialized"); }
     const std::string key = NormalizePath(filePath);
     const auto it = std::find_if(textureDatas_.begin(), textureDatas_.end(),
@@ -102,11 +108,13 @@ void TextureManager::LoadTexture(const std::string& filePath) {
         D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&data.resource));
     if (FAILED(hr)) { throw std::runtime_error("Could not create texture resource: " + filePath); }
 
+    // 各Mipの画素配列と行ピッチを転送用の一覧に変換する。元データはmipImagesが保持する。
     std::vector<D3D12_SUBRESOURCE_DATA> subresources;
     hr = DirectX::PrepareUpload(device, mipImages.GetImages(), mipImages.GetImageCount(),
         data.metadata, subresources);
     if (FAILED(hr)) { throw std::runtime_error("Could not prepare texture upload: " + filePath); }
     const UINT count = static_cast<UINT>(subresources.size());
+    // GPUの配置・アラインメント要件を含む必要バイト数。単純な幅×高さでは求めない。
     const UINT64 uploadSize = GetRequiredIntermediateSize(data.resource.Get(), 0, count);
     data.intermediateResource = DirectXResource::CreateBufferResource(device, static_cast<size_t>(uploadSize));
 
@@ -114,6 +122,7 @@ void TextureManager::LoadTexture(const std::string& filePath) {
     const uint32_t srvIndex = dxCommon_->AllocateSrvIndex();
     data.srvHandleCPU = dxCommon_->GetSrvCpuHandle(srvIndex);
     data.srvHandleGPU = dxCommon_->GetSrvGpuHandle(srvIndex);
+    // 作成済みの全Mipを、通常の2Dテクスチャとしてシェーダーへ公開する。
     D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
     srv.Format = data.metadata.format;
     srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
@@ -125,16 +134,20 @@ void TextureManager::LoadTexture(const std::string& filePath) {
     textureDatas_.push_back(std::move(data));
     TextureData& texture = textureDatas_.back();
     ID3D12GraphicsCommandList* commands = dxCommon_->GetCommandList();
+    // CPU画素をUPLOADバッファへ詰め、DEFAULTヒープへのコピー命令を記録する。
+    // この呼び出し時点ではGPU転送は未完了なので、中間バッファを解放しない。
     if (UpdateSubresources(commands, texture.resource.Get(), texture.intermediateResource.Get(),
         0, 0, count, subresources.data()) == 0) {
         throw std::runtime_error("Could not record texture upload: " + filePath);
     }
+    // コピー後の画像をピクセルシェーダーから読める状態へ切り替える命令を続けて記録する。
     const auto barrier = CD3DX12_RESOURCE_BARRIER::Transition(texture.resource.Get(),
         D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     commands->ResourceBarrier(1, &barrier);
 }
 
 void TextureManager::ReleaseIntermediateResources() {
+    // ExecuteResourceUploadの完了待ち後に呼ぶ。画像本体とSRVはそのまま残す。
     if (dxCommon_ == nullptr || dxCommon_->IsResourceUploadInProgress()) {
         throw std::logic_error("ExecuteResourceUpload must complete before releasing upload buffers");
     }
