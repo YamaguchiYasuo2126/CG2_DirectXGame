@@ -13,6 +13,7 @@
 #include "Vector3.h"
 #include "Vector4.h"
 #include "WeatherConditions.h"
+#include "SrvDescriptorManager.h"
 
 class DirectXCommon;
 class ShaderCompiler;
@@ -20,8 +21,12 @@ class ShaderCompiler;
 // 障害物の演出とは独立して、雨・雪・砂嵐を描画する。
 class WeatherSystem {
 public:
+	WeatherSystem() = default;
+	WeatherSystem(const WeatherSystem&) = delete; // 同じSRV番号の二重所有・二重返却を防ぐ。
+	WeatherSystem& operator=(const WeatherSystem&) = delete;
+
 	// 雨・雪・砂嵐で使うPSO、頂点、インスタンスバッファをまとめて作成する。
-	void Initialize(DirectXCommon* dxCommon, ShaderCompiler* shaderCompiler);
+	void Initialize(DirectXCommon* dxCommon, SrvDescriptorManager* srvDescriptors, ShaderCompiler* shaderCompiler);
 	// deltaTimeは秒。カメラ周辺で粒を発生させ、描画用の行列と色を更新する。
 	void Update(float deltaTime, const Vector3& cameraPosition,
 		const Matrix4x4& cameraWorld, const Matrix4x4& viewProjection);
@@ -65,6 +70,8 @@ private:
 	};
 
 	DirectXCommon* dxCommon_ = nullptr;
+	SrvDescriptorManager* srvDescriptors_ = nullptr; // インスタンス用SRVの確保・返却先。
+	uint32_t instanceSrvIndex_ = SrvDescriptorManager::kInvalidIndex;
 	Mode mode_ = Mode::Off;
 	// 発生頻度は粒/秒、落下・移動速度はワールド単位/秒。
 	float rainPerSecond_ = 500.0f;

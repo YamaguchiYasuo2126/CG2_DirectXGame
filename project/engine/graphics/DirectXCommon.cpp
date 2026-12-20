@@ -38,7 +38,7 @@ void DirectXCommon::Initialize(HWND hwnd, int32_t width, int32_t height, Logger*
 
 void DirectXCommon::Finalize() {
 	// GPUが使用中のリソースを解放しないように、完了を待ってから破棄します。
-	WaitForGpu();
+	WaitForGpuIdle();
 
 	depthStencilResource_.Reset();
 	for (auto& resource : swapChainResources_) {
@@ -47,7 +47,6 @@ void DirectXCommon::Finalize() {
 	swapChain_.Reset();
 	dsvDescriptorHeap_.Reset();
 	rtvDescriptorHeap_.Reset();
-	srvDescriptorHeap_.Reset();
 	fence_.Reset();
 	if (fenceEvent_ != nullptr) {
 		CloseHandle(fenceEvent_);
@@ -67,12 +66,13 @@ void DirectXCommon::Finalize() {
 }
 
 void DirectXCommon::BeginFrame() {
-	assert(!resourceUploadInProgress_);
+	if (resourceUploadInProgress_ || frameInProgress_) { throw std::logic_error("A command batch is already being recorded"); }
 	// 前フレームの記録内容を消して、このフレーム用に再利用します。
 	HRESULT hr = commandAllocator_->Reset();
 	assert(SUCCEEDED(hr));
 	hr = commandList_->Reset(commandAllocator_.Get(), nullptr);
 	assert(SUCCEEDED(hr));
+	frameInProgress_ = true;
 
 	UINT backBufferIndex = swapChain_->GetCurrentBackBufferIndex();
 
@@ -93,14 +93,13 @@ void DirectXCommon::BeginFrame() {
 	commandList_->ClearRenderTargetView(rtvHandles_[backBufferIndex], clearColor, 0, nullptr);
 	commandList_->ClearDepthStencilView(dsvHandle, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
 
-	// シェーダーから参照するDescriptorHeapと、描画範囲を設定します。
-	ID3D12DescriptorHeap* descriptorHeaps[] = { srvDescriptorHeap_.Get() };
-	commandList_->SetDescriptorHeaps(1, descriptorHeaps);
+	// 描画範囲だけを設定する。共有SRVヒープはGameApplicationがSRV管理経由で設定する。
 	commandList_->RSSetViewports(1, &viewport_);
 	commandList_->RSSetScissorRects(1, &scissorRect_);
 }
 
 void DirectXCommon::EndFrame() {
+	if (!frameInProgress_) { throw std::logic_error("No frame is being recorded"); }
 	UINT backBufferIndex = swapChain_->GetCurrentBackBufferIndex();
 
 	// 描画が終わったバックバッファを、画面表示できる状態へ戻します。
@@ -121,27 +120,29 @@ void DirectXCommon::EndFrame() {
 	swapChain_->Present(1, 0);
 	// 次フレームで同じリソースを安全に使えるよう、GPU処理の完了を待ちます。
 	WaitForGpu();
+	frameInProgress_ = false;
 }
 
-D3D12_CPU_DESCRIPTOR_HANDLE DirectXCommon::GetSrvCpuHandle(uint32_t index) const {
-	// CPU側からDescriptorを作成するための位置を、番号指定で返します。
-	return GetCPUDescriptorHandle(srvDescriptorHeap_.Get(), descriptorSizeSRV_, index);
-}
-
-D3D12_GPU_DESCRIPTOR_HANDLE DirectXCommon::GetSrvGpuHandle(uint32_t index) const {
-	// シェーダーへ渡すGPU側DescriptorTableの位置を、番号指定で返します。
-	return GetGPUDescriptorHandle(srvDescriptorHeap_.Get(), descriptorSizeSRV_, index);
-}
-
-uint32_t DirectXCommon::AllocateSrvIndex() {
-	if (nextSrvIndex_ >= kMaxSRVCount) {
-		throw std::runtime_error("SRV descriptor heap is full");
+void DirectXCommon::WaitForGpuIdle() {
+	if (frameInProgress_ || resourceUploadInProgress_) {
+		throw std::logic_error("Finish the command batch before waiting for resource destruction");
 	}
-	return nextSrvIndex_++;
+	WaitForGpu();
+}
+
+uint64_t DirectXCommon::GetCompletedFenceValue() const {
+	if (fence_ == nullptr) { throw std::logic_error("DirectX fence is not initialized"); }
+	const uint64_t completed = fence_->GetCompletedValue();
+	if (completed == UINT64_MAX) { throw std::runtime_error("DirectX device was removed"); }
+	return completed;
+}
+
+uint64_t DirectXCommon::GetRetirementFenceValue() const {
+	return fenceValue_ + ((frameInProgress_ || resourceUploadInProgress_) ? 1 : 0);
 }
 
 void DirectXCommon::BeginResourceUpload() {
-	if (resourceUploadInProgress_) { throw std::logic_error("Resource upload is already recording"); }
+	if (resourceUploadInProgress_ || frameInProgress_) { throw std::logic_error("A command batch is already being recorded"); }
 	WaitForGpu();
 	HRESULT hr = commandAllocator_->Reset();
 	if (FAILED(hr)) { throw std::runtime_error("Could not reset resource upload allocator"); }
@@ -224,7 +225,6 @@ void DirectXCommon::CreateDevice() {
 	logger_->Log("Complete create D3D12Device!!!\n");
 
 	// DescriptorSizeを取得しておく
-	descriptorSizeSRV_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 	descriptorSizeRTV_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
 	descriptorSizeDSV_ = device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
 }
@@ -302,9 +302,8 @@ void DirectXCommon::CreateSwapChain(HWND hwnd) {
 }
 
 void DirectXCommon::CreateDescriptorHeaps() {
-	// RTVは描画先、SRVはシェーダー参照、DSVは深度用のDescriptorを置きます。
+	// 描画先のRTVと深度用DSVだけを所有する。SRVヒープはSrvDescriptorManagerが作成する。
 	rtvDescriptorHeap_ = DirectXResource::CreateDescriptorHeap(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kBackBufferCount, false);
-	srvDescriptorHeap_ = DirectXResource::CreateDescriptorHeap(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kMaxSRVCount, true);
 	dsvDescriptorHeap_ = DirectXResource::CreateDescriptorHeap(device_.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1, false);
 }
 
@@ -363,11 +362,22 @@ void DirectXCommon::WaitForGpu() {
 
 	// Signalした値までGPUが進んだかを確認し、未完了ならイベントで待ちます。
 	fenceValue_++;
-	commandQueue_->Signal(fence_.Get(), fenceValue_);
+	if (FAILED(commandQueue_->Signal(fence_.Get(), fenceValue_))) {
+		throw std::runtime_error("Could not signal the DirectX fence");
+	}
 
-	if (fence_->GetCompletedValue() < fenceValue_) {
-		fence_->SetEventOnCompletion(fenceValue_, fenceEvent_);
-		WaitForSingleObject(fenceEvent_, INFINITE);
+	if (GetCompletedFenceValue() < fenceValue_) {
+		if (FAILED(fence_->SetEventOnCompletion(fenceValue_, fenceEvent_))) {
+			throw std::runtime_error("Could not arm the DirectX fence event");
+		}
+		// デバイスロスト時に永久待機せず、解放待ちSRVを誤って再利用することも防ぐ。
+		for (;;) {
+			const DWORD result = WaitForSingleObject(fenceEvent_, 1000);
+			if (result == WAIT_OBJECT_0) { break; }
+			if (result != WAIT_TIMEOUT || FAILED(device_->GetDeviceRemovedReason())) {
+				throw std::runtime_error("DirectX fence wait failed or device was removed");
+			}
+		}
 	}
 }
 

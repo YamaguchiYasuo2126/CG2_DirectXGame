@@ -28,44 +28,6 @@ constexpr float kMagnetEffectHoldSeconds = 0.75f;
 const std::filesystem::path kEffectSettingsPath = "resources/effect-presets.json";
 }
 
-#ifdef USE_IMGUI
-#include "externals/imgui/imgui.h"
-#include "externals/imgui/imgui_impl_dx12.h"
-#include "externals/imgui/imgui_impl_win32.h"
-
-namespace
-{
-void ApplyEditorStyle()
-{
-	ImGuiStyle& style = ImGui::GetStyle();
-	style.WindowRounding = 0.0f;
-	style.ChildRounding = 0.0f;
-	style.FrameRounding = 0.0f;
-	style.PopupRounding = 0.0f;
-	style.ScrollbarRounding = 0.0f;
-	style.GrabRounding = 0.0f;
-	style.WindowPadding = ImVec2(7.0f, 7.0f);
-	style.FramePadding = ImVec2(6.0f, 3.0f);
-	style.ItemSpacing = ImVec2(6.0f, 5.0f);
-
-	ImVec4* colors = style.Colors;
-	colors[ImGuiCol_WindowBg] = ImVec4(0.16f, 0.25f, 0.34f, 0.94f);
-	colors[ImGuiCol_TitleBg] = ImVec4(0.20f, 0.34f, 0.47f, 1.00f);
-	colors[ImGuiCol_TitleBgActive] = ImVec4(0.25f, 0.42f, 0.58f, 1.00f);
-	colors[ImGuiCol_Border] = ImVec4(0.40f, 0.58f, 0.73f, 0.65f);
-	colors[ImGuiCol_FrameBg] = ImVec4(0.24f, 0.38f, 0.51f, 1.00f);
-	colors[ImGuiCol_FrameBgHovered] = ImVec4(0.31f, 0.48f, 0.64f, 1.00f);
-	colors[ImGuiCol_FrameBgActive] = ImVec4(0.35f, 0.54f, 0.70f, 1.00f);
-	colors[ImGuiCol_Header] = ImVec4(0.27f, 0.43f, 0.58f, 1.00f);
-	colors[ImGuiCol_HeaderHovered] = ImVec4(0.34f, 0.52f, 0.68f, 1.00f);
-	colors[ImGuiCol_HeaderActive] = ImVec4(0.38f, 0.57f, 0.73f, 1.00f);
-	colors[ImGuiCol_Button] = ImVec4(0.25f, 0.40f, 0.55f, 1.00f);
-	colors[ImGuiCol_ButtonHovered] = ImVec4(0.33f, 0.51f, 0.67f, 1.00f);
-	colors[ImGuiCol_ButtonActive] = ImVec4(0.39f, 0.58f, 0.74f, 1.00f);
-}
-}
-#endif
-
 void GameApplication::Initialize()
 {
 	// COMを利用するDirectX関連APIのために、アプリ全体で一度だけ初期化。
@@ -78,8 +40,9 @@ void GameApplication::Initialize()
 	input_.Initialize(&winApp_);
 
 	dxCommon_.Initialize(winApp_.GetHwnd(), WinApp::kClientWidth, WinApp::kClientHeight, &logger_);
+	srvDescriptors_.Initialize(&dxCommon_);
 	auto* textureManager = TextureManager::GetInstance();
-	textureManager->Initialize(&dxCommon_);
+	textureManager->Initialize(&dxCommon_, &srvDescriptors_);
 	dxCommon_.BeginResourceUpload();
 	shaderCompiler_.Initialize(&logger_);
 	object3dRenderer_.Initialize(&dxCommon_, &shaderCompiler_, &logger_);
@@ -133,32 +96,32 @@ void GameApplication::Initialize()
 	}
 	selectedSpriteIndex_ = 0;
 	logger_.Log("Initialized sprites: " + std::to_string(sprites_.size()));
-	particle_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "boxEffectGrain.obj", "Box Shards", "resources/boxEffectGrain");
+	particle_.Initialize(&dxCommon_, &srvDescriptors_, &shaderCompiler_, &logger_, "boxEffectGrain.obj", "Box Shards", "resources/boxEffectGrain");
 	// 元の板モデルは厚みが約0.005なので、奥行きだけ拡大する。
-	boardParticles_.Initialize(&dxCommon_, &shaderCompiler_, &logger_, "squareBoardEffectGrain.obj", "Board Shards", "resources/squareBoardEffectGrain", { 1.0f, 1.0f, 40.0f });
-	confettiParticles_.Initialize(&dxCommon_, &shaderCompiler_, &logger_,
+	boardParticles_.Initialize(&dxCommon_, &srvDescriptors_, &shaderCompiler_, &logger_, "squareBoardEffectGrain.obj", "Board Shards", "resources/squareBoardEffectGrain", { 1.0f, 1.0f, 40.0f });
+	confettiParticles_.Initialize(&dxCommon_, &srvDescriptors_, &shaderCompiler_, &logger_,
 		"squareBoardEffectGrain.obj", "Confetti", "resources/squareBoardEffectGrain",
 		{ 0.5f, 1.2f, 6.0f }, ParticleEffectType::Confetti);
-	leafParticles_.Initialize(&dxCommon_, &shaderCompiler_, &logger_,
+	leafParticles_.Initialize(&dxCommon_, &srvDescriptors_, &shaderCompiler_, &logger_,
 		"leaf.obj", "Fallen Leaves", "resources/leaf",
 		{ 1.0f, 1.0f, 1.0f }, ParticleEffectType::Leaf);
-	fireParticles_.Initialize(&dxCommon_, &shaderCompiler_, &logger_,
+	fireParticles_.Initialize(&dxCommon_, &srvDescriptors_, &shaderCompiler_, &logger_,
 		"quad", "Fire", "resources", { 1.0f, 1.0f, 1.0f }, ParticleEffectType::Fire);
-	smokeParticles_.Initialize(&dxCommon_, &shaderCompiler_, &logger_,
+	smokeParticles_.Initialize(&dxCommon_, &srvDescriptors_, &shaderCompiler_, &logger_,
 		"quad", "Smoke", "resources", { 1.0f, 1.0f, 1.0f }, ParticleEffectType::Smoke);
-	electricBarrierParticles_.Initialize(&dxCommon_, &shaderCompiler_, &logger_,
+	electricBarrierParticles_.Initialize(&dxCommon_, &srvDescriptors_, &shaderCompiler_, &logger_,
 		"quad", "Electric Barrier", "resources", { 1.0f, 1.0f, 1.0f },
 		ParticleEffectType::ElectricBarrier);
-	electricSparkParticles_.Initialize(&dxCommon_, &shaderCompiler_, &logger_,
+	electricSparkParticles_.Initialize(&dxCommon_, &srvDescriptors_, &shaderCompiler_, &logger_,
 		"quad", "Electric Sparks", "resources", { 1.0f, 1.0f, 1.0f },
 		ParticleEffectType::ElectricSpark);
-	electricFlashParticles_.Initialize(&dxCommon_, &shaderCompiler_, &logger_,
+	electricFlashParticles_.Initialize(&dxCommon_, &srvDescriptors_, &shaderCompiler_, &logger_,
 		"quad", "Electric Flash", "resources", { 1.0f, 1.0f, 1.0f },
 		ParticleEffectType::ElectricFlash);
-	magnetShardParticles_.Initialize(&dxCommon_, &shaderCompiler_, &logger_,
+	magnetShardParticles_.Initialize(&dxCommon_, &srvDescriptors_, &shaderCompiler_, &logger_,
 		"boxEffectGrain.obj", "Magnetic Shards", "resources/boxEffectGrain",
 		{ 1.0f, 1.0f, 1.0f }, ParticleEffectType::MagnetShards);
-	magnetCoreParticles_.Initialize(&dxCommon_, &shaderCompiler_, &logger_,
+	magnetCoreParticles_.Initialize(&dxCommon_, &srvDescriptors_, &shaderCompiler_, &logger_,
 		"quad", "Magnetic Core", "resources", { 1.0f, 1.0f, 1.0f },
 		ParticleEffectType::MagnetCore);
 	if (LoadEffectSettings(kEffectSettingsPath, effectSettings_, effectEditorStatus_)) {
@@ -173,14 +136,15 @@ void GameApplication::Initialize()
 	electricFlashParticles_.SetEffectSettings(&effectSettings_);
 	magnetShardParticles_.SetEffectSettings(&effectSettings_);
 	magnetCoreParticles_.SetEffectSettings(&effectSettings_);
-	weather_.Initialize(&dxCommon_, &shaderCompiler_);
+	weather_.Initialize(&dxCommon_, &srvDescriptors_, &shaderCompiler_);
 	// 資料のmain.cpp相当の処理。GPU完了前に中間リソースを解放しない。
 	dxCommon_.ExecuteResourceUpload();
 	textureManager->ReleaseIntermediateResources();
 	logger_.Log("TextureManager cached textures: " + std::to_string(textureManager->GetTextureCount()));
 	MaintainObstacles();
 	debugCamera_.Initialize();
-	InitializeImGui();
+	imguiManager_.Initialize(winApp_.GetHwnd(), dxCommon_, srvDescriptors_);
+	ApplyEditorStyle();
 	frameTimer_.Initialize();
 	initialized_ = true;
 }
@@ -288,71 +252,13 @@ void GameApplication::Run()
 		const float deltaTime = frameTimer_.Tick();
 
 		// 1フレーム分のUIとDirectX描画コマンドを積みます。
-		BeginImGuiFrame();
+		imguiManager_.Begin();
 		dxCommon_.BeginFrame();
+		srvDescriptors_.BindHeap();
 
 		input_.Update();
 
-		// ImGuiのウィンドウでカメラを切り替えられるようにする
-#ifdef USE_IMGUI
-		ImGui::SetNextWindowPos(ImVec2(750.0f, 74.0f), ImGuiCond_FirstUseEver);
-		ImGui::SetNextWindowSize(ImVec2(350.0f, 0.0f), ImGuiCond_FirstUseEver);
-		ImGui::Begin("Settings");
-		const float fps = ImGui::GetIO().Framerate;
-		ImGui::Text("FPS: %.1f (%.2f ms/frame)", fps, fps > 0.0f ? 1000.0f / fps : 0.0f);
-		ImGui::Separator();
-		if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
-		{
-			ImGui::Checkbox("Debug Camera Active", &isDebugCameraActive_);
-		}
-	if (ImGui::CollapsingHeader("Weather", ImGuiTreeNodeFlags_DefaultOpen))
-		{
-			weather_.DrawImGuiControls();
-		}
-
-		if (demoState_ == DemoState::WaitingForSpace)
-		{
-			const ObstacleType type = obstacles_[currentObstacleIndex_].type;
-			ImGui::TextUnformatted(type == ObstacleType::Block
-				? "SPACE: Break the block"
-				: type == ObstacleType::Cracker
-				? "SPACE: Fire the cracker"
-				: type == ObstacleType::Electric
-				? "SPACE: Discharge the electric barrier" : "SPACE: Release the magnetic vortex");
-		}
-		else if (demoState_ == DemoState::WaitingForLeaves)
-		{
-			const Obstacle& obstacle = obstacles_[currentObstacleIndex_];
-			ImGui::Text("Use Wind X / Z to clear leaves: %u remain",
-				leafParticles_.CountLeavesInPath(obstacle.groupId, obstacle.position));
-		}
-		else if (demoState_ == DemoState::WaitingForRain)
-		{
-			ImGui::Text("Set Weather to Rain to extinguish fire: %.0f%%",
-				obstacles_[currentObstacleIndex_].fireWetness * 100.0f);
-		}
-
-		if (ImGui::CollapsingHeader("BGM", ImGuiTreeNodeFlags_DefaultOpen))
-		{
-			if (ImGui::Button("Play") && playBgm_ != nullptr)
-			{
-				playBgm_(bgmContext_);
-				isBgmPlaying_ = true;
-			}
-
-			ImGui::SameLine();
-			if (ImGui::Button("Stop") && stopBgm_ != nullptr)
-			{
-				stopBgm_(bgmContext_);
-				isBgmPlaying_ = false;
-			}
-
-			ImGui::Text("Status: %s", isBgmPlaying_ ? "Playing" : "Stopped");
-		}
-
-		ImGui::End();
-		DrawEffectEditor();
-#endif
+		DrawSettings();
 		const WeatherConditions weatherConditions = weather_.GetConditions();
 
 		if (!isDebugCameraActive_)
@@ -544,9 +450,7 @@ void GameApplication::Run()
 		multiMesh3d_.Update();
 		multiMaterial3d_.Update();
 		// 選択したSpriteだけをUIで編集し、全Spriteの行列へ同じフレームで反映する。
-#ifdef USE_IMGUI
 		DrawSpriteControls();
-#endif
 		for (const auto& sprite : sprites_)
 		{
 			sprite->Update();
@@ -606,6 +510,7 @@ void GameApplication::Run()
 
 		// マテリアルは配置数ではなくModelごとに一度更新する。ImGuiの変更も即時反映。
 		ModelManager::GetInstance()->Update();
+		imguiManager_.End();
 
 		// 描画
 		// カメラの描画距離内にある障害物をすべて描く。
@@ -663,7 +568,8 @@ void GameApplication::Run()
 			sprite->Draw();
 		}
 
-		EndImGuiFrame();
+		// 3D・スプライトの後で、操作パネルを最前面に重ねる。
+		imguiManager_.Draw();
 		dxCommon_.EndFrame();
 	}
 }
@@ -676,7 +582,8 @@ void GameApplication::Finalize()
 	}
 
 	// 初期化と逆順に解放します。参照先が先に消えないようにするためです。
-	FinalizeImGui();
+	dxCommon_.WaitForGpuIdle();
+	imguiManager_.Finalize();
 	weather_.Finalize();
 	for (Obstacle& obstacle : obstacles_)
 	{
@@ -716,6 +623,10 @@ void GameApplication::Finalize()
 	object3dRenderer_.Finalize();
 	shaderCompiler_.Finalize();
 	TextureManager::Finalize();
+	srvDescriptors_.CollectGarbage();
+	logger_.Log("SRV descriptors at shutdown: allocated=" + std::to_string(srvDescriptors_.GetAllocatedCount()) +
+		", pending=" + std::to_string(srvDescriptors_.GetPendingCount()));
+	srvDescriptors_.Finalize();
 	dxCommon_.Finalize();
 	input_.Finalize();
 	winApp_.Finalize();
@@ -726,6 +637,96 @@ void GameApplication::Finalize()
 }
 
 #ifdef USE_IMGUI
+void GameApplication::ApplyEditorStyle()
+{
+	ImGuiStyle& style = ImGui::GetStyle();
+	style.WindowRounding = 0.0f;
+	style.ChildRounding = 0.0f;
+	style.FrameRounding = 0.0f;
+	style.PopupRounding = 0.0f;
+	style.ScrollbarRounding = 0.0f;
+	style.GrabRounding = 0.0f;
+	style.WindowPadding = ImVec2(7.0f, 7.0f);
+	style.FramePadding = ImVec2(6.0f, 3.0f);
+	style.ItemSpacing = ImVec2(6.0f, 5.0f);
+
+	ImVec4* colors = style.Colors;
+	colors[ImGuiCol_WindowBg] = ImVec4(0.16f, 0.25f, 0.34f, 0.94f);
+	colors[ImGuiCol_TitleBg] = ImVec4(0.20f, 0.34f, 0.47f, 1.00f);
+	colors[ImGuiCol_TitleBgActive] = ImVec4(0.25f, 0.42f, 0.58f, 1.00f);
+	colors[ImGuiCol_Border] = ImVec4(0.40f, 0.58f, 0.73f, 0.65f);
+	colors[ImGuiCol_FrameBg] = ImVec4(0.24f, 0.38f, 0.51f, 1.00f);
+	colors[ImGuiCol_FrameBgHovered] = ImVec4(0.31f, 0.48f, 0.64f, 1.00f);
+	colors[ImGuiCol_FrameBgActive] = ImVec4(0.35f, 0.54f, 0.70f, 1.00f);
+	colors[ImGuiCol_Header] = ImVec4(0.27f, 0.43f, 0.58f, 1.00f);
+	colors[ImGuiCol_HeaderHovered] = ImVec4(0.34f, 0.52f, 0.68f, 1.00f);
+	colors[ImGuiCol_HeaderActive] = ImVec4(0.38f, 0.57f, 0.73f, 1.00f);
+	colors[ImGuiCol_Button] = ImVec4(0.25f, 0.40f, 0.55f, 1.00f);
+	colors[ImGuiCol_ButtonHovered] = ImVec4(0.33f, 0.51f, 0.67f, 1.00f);
+	colors[ImGuiCol_ButtonActive] = ImVec4(0.39f, 0.58f, 0.74f, 1.00f);
+}
+
+void GameApplication::DrawSettings()
+{
+	ImGui::SetNextWindowPos(ImVec2(750.0f, 74.0f), ImGuiCond_FirstUseEver);
+	ImGui::SetNextWindowSize(ImVec2(350.0f, 0.0f), ImGuiCond_FirstUseEver);
+	ImGui::Begin("Settings");
+	const float fps = ImGui::GetIO().Framerate;
+	ImGui::Text("FPS: %.1f (%.2f ms/frame)", fps, fps > 0.0f ? 1000.0f / fps : 0.0f);
+	ImGui::Separator();
+	if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		ImGui::Checkbox("Debug Camera Active", &isDebugCameraActive_);
+	}
+	if (ImGui::CollapsingHeader("Weather", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		weather_.DrawImGuiControls();
+	}
+
+	if (demoState_ == DemoState::WaitingForSpace)
+	{
+		const ObstacleType type = obstacles_[currentObstacleIndex_].type;
+		ImGui::TextUnformatted(type == ObstacleType::Block
+			? "SPACE: Break the block"
+			: type == ObstacleType::Cracker
+			? "SPACE: Fire the cracker"
+			: type == ObstacleType::Electric
+			? "SPACE: Discharge the electric barrier" : "SPACE: Release the magnetic vortex");
+	}
+	else if (demoState_ == DemoState::WaitingForLeaves)
+	{
+		const Obstacle& obstacle = obstacles_[currentObstacleIndex_];
+		ImGui::Text("Use Wind X / Z to clear leaves: %u remain",
+			leafParticles_.CountLeavesInPath(obstacle.groupId, obstacle.position));
+	}
+	else if (demoState_ == DemoState::WaitingForRain)
+	{
+		ImGui::Text("Set Weather to Rain to extinguish fire: %.0f%%",
+			obstacles_[currentObstacleIndex_].fireWetness * 100.0f);
+	}
+
+	if (ImGui::CollapsingHeader("BGM", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		if (ImGui::Button("Play") && playBgm_ != nullptr)
+		{
+			playBgm_(bgmContext_);
+			isBgmPlaying_ = true;
+		}
+
+		ImGui::SameLine();
+		if (ImGui::Button("Stop") && stopBgm_ != nullptr)
+		{
+			stopBgm_(bgmContext_);
+			isBgmPlaying_ = false;
+		}
+
+		ImGui::Text("Status: %s", isBgmPlaying_ ? "Playing" : "Stopped");
+	}
+
+	ImGui::End();
+	DrawEffectEditor();
+}
+
 void GameApplication::DrawSpriteControls()
 {
 	if (sprites_.empty()) { return; }
@@ -824,49 +825,9 @@ void GameApplication::DrawEffectEditor()
 	ImGui::TextWrapped("Live: fire rate, size, tint, orbit. Counts and new-particle lifetime apply to future spawns.");
 	ImGui::End();
 }
+#else
+// Releaseでもライフサイクルと更新の呼び出し順は変えず、UI処理だけを行わない。
+void GameApplication::ApplyEditorStyle() {}
+void GameApplication::DrawSettings() {}
+void GameApplication::DrawSpriteControls() {}
 #endif
-
-void GameApplication::InitializeImGui() {
-#ifdef USE_IMGUI
-	// ImGuiが描画に使うSRVは先頭0番を予約しています。
-	IMGUI_CHECKVERSION();
-	ImGui::CreateContext();
-	ImGui::StyleColorsDark();
-	ApplyEditorStyle();
-	ImGui_ImplWin32_Init(winApp_.GetHwnd());
-	ImGui_ImplDX12_Init(
-		dxCommon_.GetDevice(),
-		dxCommon_.GetBackBufferCount(),
-		dxCommon_.GetRenderTargetFormat(),
-		dxCommon_.GetSrvDescriptorHeap(),
-		dxCommon_.GetSrvCpuHandle(0),
-		dxCommon_.GetSrvGpuHandle(0));
-	ImGuiIO& io = ImGui::GetIO();
-	io.Fonts->Build();
-#endif
-}
-
-void GameApplication::BeginImGuiFrame() {
-#ifdef USE_IMGUI
-	// ImGuiの各バックエンドへ、新しいフレームの開始を通知します。
-	ImGui_ImplDX12_NewFrame();
-	ImGui_ImplWin32_NewFrame();
-	ImGui::NewFrame();
-#endif
-}
-
-void GameApplication::EndImGuiFrame() {
-#ifdef USE_IMGUI
-	// 作成されたImGuiの描画データを、現在のDirectXコマンドリストへ積みます。
-	ImGui::Render();
-	ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), dxCommon_.GetCommandList());
-#endif
-}
-
-void GameApplication::FinalizeImGui() {
-#ifdef USE_IMGUI
-	ImGui_ImplDX12_Shutdown();
-	ImGui_ImplWin32_Shutdown();
-	ImGui::DestroyContext();
-#endif
-}

@@ -22,6 +22,7 @@
 #include "ModelLoader.h"
 #include "WeatherConditions.h"
 #include "EffectSettings.h"
+#include "SrvDescriptorManager.h"
 
 class DirectXCommon;
 class Logger;
@@ -72,10 +73,15 @@ enum class ParticleEffectType
 class Particle
 {
 public:
+	// バッファとSRV番号の所有者を複製しない。共有したいのは描画基盤・SRV管理者への参照だけ。
+	Particle() = default;
+	Particle(const Particle&) = delete;
+	Particle& operator=(const Particle&) = delete;
 
 	// 外部クラスは借用する。モデル、粒の種類に対応するPSO、固定長の粒プールを準備。
 	void Initialize(
 		DirectXCommon* dxCommon,
+		SrvDescriptorManager* srvDescriptors,
 		ShaderCompiler* shaderCompiler,
 		Logger* logger,
 		const std::string& modelName = "quad",
@@ -151,12 +157,14 @@ private:
 	{
 		Microsoft::WRL::ComPtr<ID3D12Resource> materialResource;
 		Microsoft::WRL::ComPtr<ID3D12Resource> textureResource;
+		uint32_t textureSrvIndex = SrvDescriptorManager::kInvalidIndex; // Finalizeで返却する番号。
 		D3D12_GPU_DESCRIPTOR_HANDLE textureSrvHandleGPU{};
 		Material* materialData = nullptr;
 		Transform uvTransform{ {1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f} };
 	};
 
 	DirectXCommon* dxCommon_ = nullptr;
+	SrvDescriptorManager* srvDescriptors_ = nullptr; // 全演出で共通のSRVヒープを借用する。
 	ShaderCompiler* shaderCompiler_ = nullptr;
 	Logger* logger_ = nullptr;
 
@@ -187,6 +195,7 @@ private:
 	ParticleForGPU* instancingData_ = nullptr; // Map先への借用ポインタ。resource側がメモリを所有。
 
 	D3D12_GPU_DESCRIPTOR_HANDLE instancingSrvHandleGPU_{};
+	uint32_t instancingSrvIndex_ = SrvDescriptorManager::kInvalidIndex;
 
 	// モデルディレクトリ
 	std::string modelDirectory_ = "resources";

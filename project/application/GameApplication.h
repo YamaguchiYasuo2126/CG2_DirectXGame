@@ -1,6 +1,8 @@
 #pragma once
 
 #include "DirectXCommon.h"
+#include "SrvDescriptorManager.h"
+#include "ImGuiManager.h"
 #include "Logger.h"
 #include "Object3d.h"
 #include "Object3dRenderer.h"
@@ -75,20 +77,20 @@ private:
 	void SpawnNextObstacle();
 	// 視界の先に障害物を補充し、通過済みの障害物と対応する粒を片付ける。
 	void MaintainObstacles();
-	// ImGuiの寿命と、各フレームのUI記録・描画を管理する。
-	void InitializeImGui();
-	void BeginImGuiFrame();
-	void EndImGuiFrame();
-	void FinalizeImGui();
+	// ゲーム固有のUI。USE_IMGUIがない構成では処理しない。
+	static void ApplyEditorStyle();
+	void DrawSettings();
+	void DrawSpriteControls();
 #ifdef USE_IMGUI
 	void DrawEffectEditor();
-	void DrawSpriteControls();
 #endif
 
 	// 各機能クラスをここで所有し、寿命をまとめて管理
 	Logger logger_;
 	WinApp winApp_;
 	DirectXCommon dxCommon_;
+	SrvDescriptorManager srvDescriptors_; // 画像・粒・天候・ImGuiが共有するSRVヒープを所有。
+	ImGuiManager imguiManager_; // ウィンドウ・DirectX・共有SRVヒープを借用する。
 	Input input_;
 	bool isDebugCameraActive_ = false;
 	DemoState demoState_ = DemoState::ApproachingObstacle;

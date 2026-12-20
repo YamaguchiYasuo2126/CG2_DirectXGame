@@ -6,6 +6,7 @@
 #include <vector>
 #include <d3d12.h>
 #include <wrl.h>
+#include "SrvDescriptorManager.h"
 
 #include "externals/DirectXTex/DirectXTex.h"
 
@@ -17,7 +18,7 @@ public:
     // 初回だけ生成する単一インスタンス。使用前にInitializeし、終了時にFinalizeする。
     static TextureManager* GetInstance();
     // DirectXの初期化後に呼ぶ。描画基盤は借用し、このクラスでは破棄しない。
-    void Initialize(DirectXCommon* dxCommon);
+    void Initialize(DirectXCommon* dxCommon, SrvDescriptorManager* srvDescriptors);
     // 全利用者の描画終了・GPU完了後、DirectXの終了前に呼ぶ。インスタンスも解放する。
     static void Finalize();
 
@@ -54,6 +55,7 @@ private:
         DirectX::TexMetadata metadata{}; // 切り取り計算に使う元画像寸法、形式、Mip数など。
         Microsoft::WRL::ComPtr<ID3D12Resource> resource; // GPU専用のDEFAULTヒープに置く画像本体。
         Microsoft::WRL::ComPtr<ID3D12Resource> intermediateResource; // 転送完了まで保持するUPLOADバッファ。
+        uint32_t srvIndex = SrvDescriptorManager::kInvalidIndex; // テクスチャ番号とは別の、返却するSRV番号。
         D3D12_CPU_DESCRIPTOR_HANDLE srvHandleCPU{}; // CPUがSRVを作成する際の書き込み先。
         D3D12_GPU_DESCRIPTOR_HANDLE srvHandleGPU{}; // シェーダーからSRVを参照するためのハンドル。
     };
@@ -61,6 +63,7 @@ private:
     const TextureData& FindTexture(const std::string& filePath) const; // 未登録パスは例外で検出する。
     static std::string NormalizePath(const std::string& filePath); // UTF-8の絶対パスを検索キーにする。
     static TextureManager* instance_; // Finalizeで解放し、nullptrへ戻す単一インスタンス。
-    DirectXCommon* dxCommon_ = nullptr; // デバイス・コマンドリスト・共有SRVヒープの提供元を借用。
+    DirectXCommon* dxCommon_ = nullptr; // デバイスと転送コマンドリストの提供元を借用。
+    SrvDescriptorManager* srvDescriptors_ = nullptr; // SRVの確保・生成・返却先を借用する。
     std::vector<TextureData> textureDatas_; // 要素番号が公開テクスチャ番号。途中の要素は削除しない。
 };

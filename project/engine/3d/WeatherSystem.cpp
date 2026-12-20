@@ -9,9 +9,7 @@
 #include "MatrixUtility.h"
 #include "ShaderCompiler.h"
 
-#ifdef USE_IMGUI
-#include "externals/imgui/imgui.h"
-#endif
+#include "ImGuiManager.h"
 
 namespace {
 constexpr float kSpawnHalfWidth = 6.0f;
@@ -19,9 +17,10 @@ constexpr float kSpawnNear = 2.0f;
 constexpr float kSpawnFar = 18.0f;
 }
 
-void WeatherSystem::Initialize(DirectXCommon* dxCommon, ShaderCompiler* shaderCompiler)
+void WeatherSystem::Initialize(DirectXCommon* dxCommon, SrvDescriptorManager* srvDescriptors, ShaderCompiler* shaderCompiler)
 {
 	dxCommon_ = dxCommon;
+	srvDescriptors_ = srvDescriptors;
 	ID3D12Device* device = dxCommon_->GetDevice();
 
 	const std::array<WeatherVertex, 6> vertices = {
@@ -50,17 +49,10 @@ void WeatherSystem::Initialize(DirectXCommon* dxCommon, ShaderCompiler* shaderCo
 	hr = sandHazeResource_->Map(0, nullptr, reinterpret_cast<void**>(&sandHazeData_));
 	assert(SUCCEEDED(hr));
 	*sandHazeData_ = {};
-	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-	srvDesc.Format = DXGI_FORMAT_UNKNOWN;
-	srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	srvDesc.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
-	srvDesc.Buffer.FirstElement = 0;
-	srvDesc.Buffer.NumElements = kMaxParticles;
-	srvDesc.Buffer.StructureByteStride = sizeof(WeatherInstance);
-	srvDesc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
-	const uint32_t srvIndex = dxCommon_->AllocateSrvIndex();
-	device->CreateShaderResourceView(instanceResource_.Get(), &srvDesc, dxCommon_->GetSrvCpuHandle(srvIndex));
-	instanceSrvHandle_ = dxCommon_->GetSrvGpuHandle(srvIndex);
+	instanceSrvIndex_ = srvDescriptors_->Allocate();
+	srvDescriptors_->CreateStructuredBufferSrv(instanceSrvIndex_, instanceResource_.Get(),
+		kMaxParticles, sizeof(WeatherInstance));
+	instanceSrvHandle_ = srvDescriptors_->GetGpuHandle(instanceSrvIndex_);
 
 	D3D12_DESCRIPTOR_RANGE instanceRange{};
 	instanceRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
@@ -357,6 +349,12 @@ WeatherConditions WeatherSystem::GetConditions() const
 
 void WeatherSystem::Finalize()
 {
+	if (dxCommon_ != nullptr) { dxCommon_->WaitForGpuIdle(); }
+	if (srvDescriptors_ != nullptr && instanceSrvIndex_ != SrvDescriptorManager::kInvalidIndex) {
+		srvDescriptors_->Free(instanceSrvIndex_);
+	}
+	instanceSrvIndex_ = SrvDescriptorManager::kInvalidIndex;
+	srvDescriptors_ = nullptr;
 	if (instanceResource_ && instanceData_)
 	{
 		instanceResource_->Unmap(0, nullptr);

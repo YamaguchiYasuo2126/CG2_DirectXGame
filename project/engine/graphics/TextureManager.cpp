@@ -19,17 +19,24 @@ TextureManager* TextureManager::GetInstance() {
     return instance_;
 }
 
-void TextureManager::Initialize(DirectXCommon* dxCommon) {
-    if (dxCommon == nullptr || dxCommon_ != nullptr) {
+void TextureManager::Initialize(DirectXCommon* dxCommon, SrvDescriptorManager* srvDescriptors) {
+    if (dxCommon == nullptr || srvDescriptors == nullptr || srvDescriptors->GetHeap() == nullptr || dxCommon_ != nullptr) {
         throw std::logic_error("TextureManager needs an initialized DirectXCommon and only one Initialize call");
     }
-    // 再確保を減らすための予約。SRVヒープの実際の上限チェックはAllocateSrvIndexが担当する。
-    textureDatas_.reserve(DirectXCommon::kMaxSRVCount);
+    // 番号は従来どおりvectorの添字で固定する。SRVの空き状況は別管理する。
+    textureDatas_.reserve(srvDescriptors->GetCapacity());
     dxCommon_ = dxCommon;
+    srvDescriptors_ = srvDescriptors;
 }
 
 void TextureManager::Finalize() {
-    // 各TextureDataのComPtrもデストラクターで解放する。GPU完了待ちは呼び出し側で済ませる。
+    // 画像本体を破棄する前にGPU完了を保証し、確保した全SRV番号を返却する。
+    if (instance_ != nullptr && instance_->dxCommon_ != nullptr) {
+        instance_->dxCommon_->WaitForGpuIdle();
+        for (const TextureData& data : instance_->textureDatas_) {
+            instance_->srvDescriptors_->Free(data.srvIndex);
+        }
+    }
     delete instance_;
     instance_ = nullptr;
 }
@@ -118,20 +125,19 @@ void TextureManager::LoadTexture(const std::string& filePath) {
     const UINT64 uploadSize = GetRequiredIntermediateSize(data.resource.Get(), 0, count);
     data.intermediateResource = DirectXResource::CreateBufferResource(device, static_cast<size_t>(uploadSize));
 
-    // ImGuiの0番やParticleのSRVと衝突しないよう、配列の添字をSRV番号として使わない。
-    const uint32_t srvIndex = dxCommon_->AllocateSrvIndex();
-    data.srvHandleCPU = dxCommon_->GetSrvCpuHandle(srvIndex);
-    data.srvHandleGPU = dxCommon_->GetSrvGpuHandle(srvIndex);
-    // 作成済みの全Mipを、通常の2Dテクスチャとしてシェーダーへ公開する。
-    D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
-    srv.Format = data.metadata.format;
-    srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    srv.Texture2D.MipLevels = static_cast<UINT>(data.metadata.mipLevels);
-    device->CreateShaderResourceView(data.resource.Get(), &srv, data.srvHandleCPU);
-
-    // GPUコマンドへ参照を記録する前に、所有データを確定させて寿命を保証する。
-    textureDatas_.push_back(std::move(data));
+    // ImGui・Particle・Weatherと同じ管理者から確保し、固定の開始番号は使わない。
+    data.srvIndex = srvDescriptors_->Allocate();
+    try {
+        srvDescriptors_->CreateTexture2DSrv(data.srvIndex, data.resource.Get(),
+            data.metadata.format, static_cast<UINT>(data.metadata.mipLevels));
+        data.srvHandleCPU = srvDescriptors_->GetCpuHandle(data.srvIndex);
+        data.srvHandleGPU = srvDescriptors_->GetGpuHandle(data.srvIndex);
+        // GPUコマンドへ参照を記録する前に、所有データを確定させて寿命を保証する。
+        textureDatas_.push_back(std::move(data));
+    } catch (...) {
+        srvDescriptors_->Free(data.srvIndex);
+        throw;
+    }
     TextureData& texture = textureDatas_.back();
     ID3D12GraphicsCommandList* commands = dxCommon_->GetCommandList();
     // CPU画素をUPLOADバッファへ詰め、DEFAULTヒープへのコピー命令を記録する。
