@@ -13,9 +13,7 @@
 #include <filesystem>
 #include <stdexcept>
 
-#ifdef USE_IMGUI
-#include "externals/imgui/imgui.h"
-#endif
+#include "ImGuiManager.h"
 
 void Sprite::Initialize(SpriteRenderer* spriteRenderer, const std::string& textureFilePath) {
     // 画像は新規ロードせず登録済みの番号を取得する。GPUバッファだけをSpriteごとに作る。

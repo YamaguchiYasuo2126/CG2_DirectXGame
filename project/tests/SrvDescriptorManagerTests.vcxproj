@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals"><WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion></PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType><PlatformToolset>v145</PlatformToolset>
+    <UseDebugLibraries>true</UseDebugLibraries><CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <OutDir>$(ProjectDir)..\..\Generated\Tests\SrvDescriptorManager\</OutDir>
+    <IntDir>$(ProjectDir)..\..\Generated\Obj\SrvDescriptorManagerTests\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <LanguageStandard>stdcpp20</LanguageStandard><RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+      <PreprocessorDefinitions>_DEBUG;UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions><MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <AdditionalIncludeDirectories>$(ProjectDir)..;$(ProjectDir)..\engine\3d;$(ProjectDir)..\engine\graphics;$(ProjectDir)..\engine\core;$(ProjectDir)..\engine\math;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <AdditionalDependencies>windowscodecs.lib;ole32.lib;user32.lib;gdi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+    <PostBuildEvent>
+      <Command>copy "$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxcompiler.dll" "$(OutDir)dxcompiler.dll"
+copy "$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll" "$(OutDir)dxil.dll"</Command>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\externals\DirectXTex\DirectXTex_Desktop_2022_Win10.vcxproj">
+      <Project>{371b9fa9-4c90-4ac6-a123-aced756d6c77}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="SrvDescriptorManagerTests.cpp" />
+    <ClCompile Include="..\engine\3d\Model.cpp" />
+    <ClCompile Include="..\engine\3d\ModelCommon.cpp" />
+    <ClCompile Include="..\engine\3d\ModelManager.cpp" />
+    <ClCompile Include="..\engine\3d\ModelLoader.cpp" />
+    <ClCompile Include="..\engine\3d\Object3d.cpp" />
+    <ClCompile Include="..\engine\3d\Object3dRenderer.cpp" />
+    <ClCompile Include="..\engine\3d\Particle.cpp" />
+    <ClCompile Include="..\engine\3d\WeatherSystem.cpp" />
+    <ClCompile Include="..\engine\3d\EffectSettings.cpp" />
+    <ClCompile Include="..\engine\graphics\DirectXCommon.cpp" />
+    <ClCompile Include="..\engine\graphics\DirectXResource.cpp" />
+    <ClCompile Include="..\engine\graphics\ShaderCompiler.cpp" />
+    <ClCompile Include="..\engine\graphics\TextureManager.cpp" />
+    <ClCompile Include="..\engine\graphics\SrvDescriptorManager.cpp" />
+    <ClCompile Include="..\engine\core\ConvertString.cpp" />
+    <ClCompile Include="..\engine\core\Logger.cpp" />
+    <ClCompile Include="..\engine\math\MatrixUtility.cpp" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

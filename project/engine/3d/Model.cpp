@@ -10,9 +10,7 @@
 #include "ModelLoader.h"
 #include "TextureManager.h"
 
-#ifdef USE_IMGUI
-#include "externals/imgui/imgui.h"
-#endif
+#include "ImGuiManager.h"
 
 void Model::Initialize(ModelCommon* modelCommon, const std::string& modelName,
 	const std::string& modelDirectory) {

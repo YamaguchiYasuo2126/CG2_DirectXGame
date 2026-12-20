@@ -9,11 +9,9 @@
 
 class Logger;
 
-// DirectX 12の初期化、フレーム開始/終了、共通Descriptorを担当する
+// DirectX 12の初期化、コマンド送信・同期、描画先のRTV/DSVを担当する。SRVは別管理。
 class DirectXCommon {
 public:
-	// ImGui・テクスチャ・インスタンシングが共有するSRVヒープ全体の容量。
-	static constexpr uint32_t kMaxSRVCount = 512;
 	// hwndへ表示する描画基盤を作成する。width/heightは描画領域のピクセル数。
 	void Initialize(HWND hwnd, int32_t width, int32_t height, Logger* logger);
 	// GPU完了を待ち、COMリソースとフェンス待機用イベントを破棄する。
@@ -26,15 +24,17 @@ public:
 	void BeginResourceUpload();
 	void ExecuteResourceUpload(); // GPU完了まで待つ。戻った後に中間リソースを解放できる。
 	bool IsResourceUploadInProgress() const { return resourceUploadInProgress_; }
+	bool IsFrameInProgress() const { return frameInProgress_; }
+	// リソース破棄前の待機用。記録途中のコマンドを置き去りにしないよう、記録中は呼べない。
+	void WaitForGpuIdle();
+	uint64_t GetCompletedFenceValue() const;
+	// 記録中なら次回送信の完了値、それ以外は最後に送信した完了値を返す。
+	uint64_t GetRetirementFenceValue() const;
 
 	// ComPtrが所有する生ポインタを借用する。呼び出し側でReleaseしない。
 	ID3D12Device* GetDevice() const { return device_.Get(); }
 	ID3D12GraphicsCommandList* GetCommandList() const { return commandList_.Get(); }
-	ID3D12DescriptorHeap* GetSrvDescriptorHeap() const { return srvDescriptorHeap_.Get(); }
-	D3D12_CPU_DESCRIPTOR_HANDLE GetSrvCpuHandle(uint32_t index) const;
-	D3D12_GPU_DESCRIPTOR_HANDLE GetSrvGpuHandle(uint32_t index) const;
-	// 共有SRVヒープ内の未使用番号を払い出す。個別の返却・再利用は行わない。
-	uint32_t AllocateSrvIndex();
+	ID3D12CommandQueue* GetCommandQueue() const { return commandQueue_.Get(); }
 	
 	// 特定のインデックスのDescriptorHandleを取得する汎用関数
 	D3D12_CPU_DESCRIPTOR_HANDLE GetCPUDescriptorHandle(ID3D12DescriptorHeap* descriptorHeap, uint32_t descriptorSize, uint32_t index) const;
@@ -69,11 +69,10 @@ private:
 	int32_t height_ = 0;
 
 	// DescriptorSizeを保存しておく変数
-	uint32_t descriptorSizeSRV_ = 0;
 	uint32_t descriptorSizeRTV_ = 0;
 	uint32_t descriptorSizeDSV_ = 0;
-	uint32_t nextSrvIndex_ = 1; // 0番はImGuiのフォント用に予約
 	bool resourceUploadInProgress_ = false;
+	bool frameInProgress_ = false; // 現在のリストに記録した参照は、次の送信・完了待ちまで有効。
 
 	// DirectXの各種COMオブジェクトです。ComPtrで自動的にReleaseされます。
 #ifdef _DEBUG
@@ -88,7 +87,6 @@ private:
 	Microsoft::WRL::ComPtr<IDXGISwapChain4> swapChain_;
 	std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, kBackBufferCount> swapChainResources_;
 	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvDescriptorHeap_;
-	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> srvDescriptorHeap_;
 	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> dsvDescriptorHeap_;
 	std::array<D3D12_CPU_DESCRIPTOR_HANDLE, kBackBufferCount> rtvHandles_{};
 	Microsoft::WRL::ComPtr<ID3D12Resource> depthStencilResource_;

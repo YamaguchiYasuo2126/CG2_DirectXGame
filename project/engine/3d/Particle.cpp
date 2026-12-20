@@ -11,15 +11,14 @@
 #include "Logger.h"
 #include "ShaderCompiler.h"
 
-#ifdef USE_IMGUI
-#include "externals/imgui/imgui.h"
-#endif
+#include "ImGuiManager.h"
 
-void Particle::Initialize(DirectXCommon* dxCommon, ShaderCompiler* shaderCompiler, Logger* logger,
+void Particle::Initialize(DirectXCommon* dxCommon, SrvDescriptorManager* srvDescriptors, ShaderCompiler* shaderCompiler, Logger* logger,
 	const std::string& modelName, const std::string& objectName, const std::string& modelDirectory,
 	const Vector3& modelScale, ParticleEffectType effectType)
 {
 	dxCommon_ = dxCommon;
+	srvDescriptors_ = srvDescriptors;
 	shaderCompiler_ = shaderCompiler;
 	logger_ = logger;
 	modelName_ = modelName;
@@ -38,6 +37,20 @@ void Particle::Initialize(DirectXCommon* dxCommon, ShaderCompiler* shaderCompile
 
 void Particle::Finalize()
 {
+	// バッファ/画像を破棄する前に完了を待ち、SRVは管理者へ返却する。
+	if (dxCommon_ != nullptr) { dxCommon_->WaitForGpuIdle(); }
+	if (srvDescriptors_ != nullptr) {
+		for (const MaterialGpuResource& material : materialResources_) {
+			if (material.textureSrvIndex != SrvDescriptorManager::kInvalidIndex) {
+				srvDescriptors_->Free(material.textureSrvIndex);
+			}
+		}
+		if (instancingSrvIndex_ != SrvDescriptorManager::kInvalidIndex) {
+			srvDescriptors_->Free(instancingSrvIndex_);
+		}
+	}
+	instancingSrvIndex_ = SrvDescriptorManager::kInvalidIndex;
+	srvDescriptors_ = nullptr;
 	meshResources_.clear();
 	materialResources_.clear();
 	instancingResource_.Reset();
@@ -731,14 +744,10 @@ void Particle::CreateTexture()
 		materialResource.textureResource = DirectXResource::CreateTextureResource(dxCommon_->GetDevice(), metadata);
 		DirectXResource::UploadTextureData(materialResource.textureResource.Get(), mipImages);
 
-		D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-		srvDesc.Format = metadata.format;
-		srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-		srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-		srvDesc.Texture2D.MipLevels = static_cast<UINT>(metadata.mipLevels);
-		const uint32_t srvIndex = dxCommon_->AllocateSrvIndex();
-		dxCommon_->GetDevice()->CreateShaderResourceView(materialResource.textureResource.Get(), &srvDesc, dxCommon_->GetSrvCpuHandle(srvIndex));
-		materialResource.textureSrvHandleGPU = dxCommon_->GetSrvGpuHandle(srvIndex);
+		materialResource.textureSrvIndex = srvDescriptors_->Allocate();
+		srvDescriptors_->CreateTexture2DSrv(materialResource.textureSrvIndex,
+			materialResource.textureResource.Get(), metadata.format, static_cast<UINT>(metadata.mipLevels));
+		materialResource.textureSrvHandleGPU = srvDescriptors_->GetGpuHandle(materialResource.textureSrvIndex);
 	}
 }
 
@@ -1167,18 +1176,8 @@ void Particle::CreateInstancingResource()
 
 	}
 
-	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-	srvDesc.Format = DXGI_FORMAT_UNKNOWN;
-	srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-	srvDesc.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
-	srvDesc.Buffer.FirstElement = 0;
-	srvDesc.Buffer.NumElements = kMaxInstanceCount;
-	srvDesc.Buffer.StructureByteStride = static_cast<UINT>(sizeof(ParticleForGPU));
-	srvDesc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
-
-	const uint32_t srvIndex = dxCommon_->AllocateSrvIndex();
-
-	dxCommon_->GetDevice()->CreateShaderResourceView(instancingResource_.Get(), &srvDesc, dxCommon_->GetSrvCpuHandle(srvIndex));
-
-	instancingSrvHandleGPU_ = dxCommon_->GetSrvGpuHandle(srvIndex);
+	instancingSrvIndex_ = srvDescriptors_->Allocate();
+	srvDescriptors_->CreateStructuredBufferSrv(instancingSrvIndex_, instancingResource_.Get(),
+		kMaxInstanceCount, static_cast<UINT>(sizeof(ParticleForGPU)));
+	instancingSrvHandleGPU_ = srvDescriptors_->GetGpuHandle(instancingSrvIndex_);
 }

@@ -9,9 +9,7 @@
 #include "Model.h"
 #include "ModelManager.h"
 
-#ifdef USE_IMGUI
-#include "externals/imgui/imgui.h"
-#endif
+#include "ImGuiManager.h"
 
 void Object3d::Initialize(Object3dRenderer* renderer,
 	const std::string& objectName, bool enableBlend) {

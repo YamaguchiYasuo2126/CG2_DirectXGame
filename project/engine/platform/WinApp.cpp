@@ -1,9 +1,5 @@
 #include "WinApp.h"
-
-#ifdef USE_IMGUI
-#include "externals/imgui/imgui_impl_win32.h"
-extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
-#endif
+#include "ImGuiManager.h"
 
 void WinApp::Initialize()
 {
@@ -62,12 +58,10 @@ bool WinApp::ProcessMessage() {
 }
 
 LRESULT CALLBACK WinApp::WindowProc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
-#ifdef USE_IMGUI
-	// ImGuiが使う入力メッセージは先にImGuiへ渡します。
-	if (ImGui_ImplWin32_WndProcHandler(hwnd, msg, wparam, lparam)) {
-		return true;
+	// ImGuiが処理したメッセージは、その結果をWindowsへ返します。
+	if (const LRESULT result = ImGuiManager::HandleWindowMessage(hwnd, msg, wparam, lparam)) {
+		return result;
 	}
-#endif
 
 	switch (msg) {
 	case WM_DESTROY:
